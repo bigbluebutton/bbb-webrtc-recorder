@@ -98,9 +98,10 @@ of the in-process replay corpus
    and `WaitStopped`. `rec.Path` is the file: `.mkv` when LiveKit lists
    H.264 for the track, even as a backup codec, else `.webm`.
 4. **Read what came out.** `ReadOutput(t, rec, trackID)` reads the recording
-   through `internal/corpus/oracle` and summarises the recorder's trace
-   (see `Output`). `ScrapeMetrics` and `Delta` give the metrics, and
-   `SentBetween` what the publisher sent.
+   through `internal/corpus/oracle`, checks that its DocType matches its
+   extension, and summarises the recorder's trace (see `Output`).
+   `ScrapeMetrics` and `Delta` give the metrics, and `SentBetween` what the
+   publisher sent.
 5. **Assert bounds derived from the mechanism,** not tuned to a run. Name
    each constant and say where it comes from, as the existing scenarios do
    for the start-up allowance and the frames held at stop. Log what was
