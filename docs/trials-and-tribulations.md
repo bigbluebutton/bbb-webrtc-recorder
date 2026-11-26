@@ -173,9 +173,12 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
   publication lists H.264, primary or backup. The track's size and
   `CodecPrivate` come from the first key frame's own SPS and PPS. Every key
   frame keeps its SPS and PPS in band, so later sizes still decode.
-- **Codec changes.** A track subscribed again with another codec is not
-  recorded: the first reader's end ends the session. A codec change on the
-  same track ends its reader. The requester starts a new recording.
+- **Codec changes.** At a codec regression, LiveKit closes the recorder's
+  subscription and subscribes the track again in the new codec. The first
+  reader's end stops the session as `closed`; the new subscription is not
+  recorded. A codec change in place, which LiveKit does not make for a Go SDK
+  subscriber, would end the reader the same way. The README's protocol
+  section says what a requester does next.
 - **Timestamps.** The presentation time counts the RTP ticks since the first
   key frame. A delta frame whose timestamp goes back is skipped, and so are
   the frames after it until a key frame. A key frame behind the last frame
@@ -198,7 +201,11 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
 - **Codec changes:** at a regression, the reader logs `video/H264 track=...
   stopped` and LiveKit logs `renegotiate new codec`. `Not recording track ...
   subscribed again with ...` marks a new subscription in another codec, and
-  `Track ... changed codec from ... to ...` a change in place.
+  `Track ... changed codec from ... to ...` a change in place. At a
+  regression, LiveKit can send a few packets of the backup VP8 under H.264's
+  payload type before it closes the subscription. A malformed H.264 frame
+  logged right before the track stops is those packets, not a broken
+  publisher.
 - **Stats file:** the camera's `mimeType` names the codec written,
   `keyframeCount` the key frames seen and `pliRequests` the key-frame
   requests sent. For H.264, `totalSamples` counts every frame, written or
