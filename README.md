@@ -209,6 +209,13 @@ cannot write, such as VP9. A track that LiveKit sends in such a codec fails the 
 A requested track that the room does not have when the session starts, or whose publication lists no codec, gets
 no entry. The list is then shorter than `trackIds`.
 
+The stats file's per-track `mimeType` names the codec the recorder writes. The metrics' `mime` label stays the
+publication's MIME type, except on `recorder_active_tracks`, which names the codec sent. So a microphone
+published with RED reads `audio/opus` in the stats file and `audio/red` in the other metrics.
+
+A codec regression can make LiveKit send the backup codec instead. A session that starts after one records the
+backup, and the stats file names it.
+
 For mediasoup, `codecs` lists the codecs the SDP answer accepts: `video/vp8`, `audio/opus` or both.
 
 A session whose answer accepts no section records nothing. Its response has status `ok` but no `codecs`.
