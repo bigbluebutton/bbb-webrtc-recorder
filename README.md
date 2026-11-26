@@ -128,13 +128,58 @@ systemctl status redis
 
 | Track | Codec | Adapters | File format |
 |---|---|---|---|
-| Audio | Opus | mediasoup, LiveKit | WebM (`.webm`) |
-| Video | VP8 | mediasoup, LiveKit | WebM (`.webm`) |
+| Audio | Opus | mediasoup, LiveKit | WebM or Matroska, as the session's video |
+| Video | VP8 | mediasoup, LiveKit | WebM (`.webm`); Matroska (`.mkv`) with an H.264 backup |
+| Video | H.264 | LiveKit | Matroska (`.mkv`) |
 
 The recorder picks the file format, and so the extension, when the session starts. A LiveKit session is Matroska
-when a requested publication lists a codec that the recorder writes and WebM cannot hold, as primary or backup,
-and WebM otherwise (see `startRecordingResponse` below). WebM holds both codecs above. A microphone published with
-RED, as BBB's client does, is recorded as Opus in WebM: LiveKit sends the recorder the Opus inside it.
+when a requested publication lists H.264, as primary or backup, and WebM otherwise (see `startRecordingResponse`
+below). Matroska holds H.264 and VP8 alike. A microphone published with RED, as BBB's client does, is recorded as
+Opus: LiveKit sends the recorder the Opus inside it.
+
+An H.264 track is written as `V_MPEG4/ISO/AVC`. Its `CodecPrivate` comes from the first key frame's SPS and PPS,
+and every key frame keeps its own SPS and PPS in the file. A simulcast layer switch or an encoder resolution
+change therefore plays back, although the track header keeps the first size. The IVF copy is written for VP8
+only.
+
+The recorder does not write H.264 video wider or taller than 8192 pixels. Nor does it write such VP8 video, unless
+`recorder.useCustomSampler` is off. It also refuses an H.264 frame with more pixels than H.264 Level 6.2 allows,
+about 8192x4352.
+
+To record H.264 cameras and screen shares on a BBB server that uses LiveKit:
+
+- LiveKit must allow H.264. If `room.enabled_codecs` leaves out the codec a client is set to publish, the client
+  publishes VP8, with no error. Add `video/h264` to `room.enabled_codecs` in `/etc/bigbluebutton/livekit.yaml`.
+  That list replaces the packaged one, so repeat the codecs to keep, for example:
+
+  ```yaml
+  room:
+    enabled_codecs:
+      - mime: audio/opus
+      - mime: audio/red
+      - mime: video/vp8
+      - mime: video/h264
+      - mime: video/rtx
+  ```
+- The client must publish H.264. In `/etc/bigbluebutton/bbb-html5.yml`, set
+  `public.media.livekit.camera.publishOptions.videoCodec: 'h264'` (and `screenshare` for screen sharing).
+- Apply both settings with `sudo bbb-conf --restart`.
+- The requester must write the `fileName` that `startRecordingResponse` returns into the recording events,
+  since H.264 recordings end in `.mkv`.
+
+LiveKit can also keep some clients from publishing a codec it allows. Such a client publishes VP8, with no
+error. For example, LiveKit 1.13.7 and earlier do not let Firefox on Linux publish H.264.
+
+H.264 screen shares have two limits:
+
+- The recorder drops a key frame that takes more than 2 s to arrive, and asks for another one. In H.264, some
+  key frames of a screen full of small text take that long from 2560x1440 up. The recording then shows screen
+  changes late, by several seconds at 3840x2160, or misses short ones. VP8 key frames are smaller, and take
+  that long only rarely, at 3840x2160.
+- Each key frame the recorder asks for is a full-size key frame that the presenter's browser sends to every
+  viewer. At 3840x2160, the browser can then send only key frames, seconds apart.
+
+A smaller capture size, in `public.media.livekit.screenshare.constraints`, makes smaller key frames.
 
 ### Debugging
 
@@ -262,7 +307,7 @@ See [Media timestamps](#media-timestamps).
     recordingSessionId: <String>, // file name
     reason: <String>,
     timestampUTC: <String>, // when the event was built, RFC 3339
-    timestampHR?: <Number>, // the WebM's video duration, ms; absent without video
+    timestampHR?: <Number>, // the file's video duration, ms; absent without video
     // LiveKit sessions that wrote a frame
     mediaStartUTC?: <Number>, // as in recordingMediaStarted, unless the start moved after it was sent
     mediaStartHR?: <Number>,
