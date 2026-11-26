@@ -3,6 +3,7 @@ package recorder
 import (
 	"strings"
 
+	lkcodec "github.com/livekit/mediatransportutil/pkg/codec"
 	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
 )
@@ -24,8 +25,9 @@ type Codec struct {
 	KeyFrameStart func(p *rtp.Packet) bool
 
 	// frames splits the packets of a jitter-buffer sample into frames. A
-	// malformed frame becomes a lost one in its place, and the error
-	// describes it.
+	// malformed frame becomes a lost one in its place. The error describes
+	// one loss. When the sample has a loss that routineFrameError does not
+	// count as routine, the error describes such a loss.
 	frames func(packets []*rtp.Packet) ([]videoFrame, error)
 }
 
@@ -47,6 +49,21 @@ var (
 		WebM:            true,
 		NewDepacketizer: func() rtp.Depacketizer { return &codecs.OpusPacket{} },
 		KeyFrameStart:   func(*rtp.Packet) bool { return false },
+	}
+
+	CodecH264 = &Codec{
+		MimeType:        "video/h264",
+		Video:           true,
+		ClockRate:       90000,
+		MatroskaID:      "V_MPEG4/ISO/AVC",
+		NewDepacketizer: func() rtp.Depacketizer { return &codecs.H264Packet{} },
+		// LiveKit's SFU calls IsH264KeyFrame too. It starts forwarding and
+		// switches layers at a packet that carries an SPS. A padding packet
+		// carries no media, even when it has a payload.
+		KeyFrameStart: func(p *rtp.Packet) bool {
+			return p != nil && !p.Padding && lkcodec.IsH264KeyFrame(p.Payload)
+		},
+		frames: h264Frames,
 	}
 
 	registry = []*Codec{CodecVP8, CodecOpus}

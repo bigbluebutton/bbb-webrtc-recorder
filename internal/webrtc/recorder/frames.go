@@ -63,6 +63,23 @@ var (
 // downtrack.
 var errCutFrame = errors.New("cut short")
 
+// routineFrameError reports whether err is a loss LiveKit causes in normal
+// operation, which PushVideoSample logs at Debug.
+func routineFrameError(err error) bool {
+	return errors.Is(err, errUnusableKeyFrame) || errors.Is(err, errCutFrame)
+}
+
+// refusedKeyFrame returns the kind of refused frame err wraps, or nil.
+func refusedKeyFrame(err error) error {
+	for _, kind := range []error{errOversizedKeyFrame, errUnreadableKeyFrame, errPixelFormat, errAvcCKeyFrame} {
+		if errors.Is(err, kind) {
+			return kind
+		}
+	}
+
+	return nil
+}
+
 // FormatFor returns Matroska if the recorder writes one of mimeTypes and
 // WebM cannot hold it. A codec it does not write fails in either format.
 func FormatFor(mimeTypes []string) Format {
@@ -216,9 +233,16 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	}
 
 	if err != nil {
-		log.WithField("session", r.ctx.Value("session")).
-			WithField("seq", fmt.Sprintf("%d-%d", first, last)).
-			Logf(r.logLevel("malformed"), "Discarding malformed %s frame: %v", r.videoCodec.MimeType, err)
+		logger := log.WithField("session", r.ctx.Value("session")).
+			WithField("seq", fmt.Sprintf("%d-%d", first, last))
+		switch refused := refusedKeyFrame(err); {
+		case refused != nil:
+			logger.Logf(r.logLevel(refused), "Discarding invalid %s frame: %v", r.videoCodec.MimeType, err)
+		case routineFrameError(err):
+			logger.Debugf("Discarding %s frame: %v", r.videoCodec.MimeType, err)
+		default:
+			logger.Logf(r.logLevel("malformed"), "Discarding malformed %s frame: %v", r.videoCodec.MimeType, err)
+		}
 	}
 
 	// No request when a key frame followed the frames lost in this sample.

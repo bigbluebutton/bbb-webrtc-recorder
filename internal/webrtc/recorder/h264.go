@@ -440,3 +440,62 @@ func h264ActiveSPSID(u h264AccessUnit) (id uint32, ok bool) {
 	}
 	return 0, false
 }
+
+// h264Frames is CodecH264's frames: a frame for each access unit that holds
+// a slice, and a lost one for each lost unit. Parameter sets alone, which
+// LiveKit forwards at a simulcast start, are no frame. An IDR unit that
+// cannot start decoding is lost too. So is a delta unit whose SPS
+// h264CheckSPS refuses: ffmpeg uses a new SPS from the next slice that
+// names it, IDR or not.
+func h264Frames(packets []*rtp.Packet) ([]videoFrame, error) {
+	units, err := h264AccessUnits(packets)
+
+	frames := make([]videoFrame, 0, len(units))
+	refuse := func(unitErr error) {
+		frames = append(frames, videoFrame{lost: true})
+		// After a layer switch, the cut frame must not hide the new layer's
+		// refused key frame.
+		if err == nil || routineFrameError(err) && !routineFrameError(unitErr) {
+			err = unitErr
+		}
+	}
+	for _, u := range units {
+		switch {
+		case u.lost:
+			frames = append(frames, videoFrame{lost: true})
+		case !u.slice:
+		case u.idr:
+			width, height, codecPrivate, keyErr := h264KeyFrame(u)
+			if keyErr != nil {
+				refuse(fmt.Errorf("IDR at timestamp %d: %w", u.timestamp, keyErr))
+
+				continue
+			}
+
+			frames = append(frames, videoFrame{
+				data: u.data, timestamp: u.timestamp,
+				keyFrame: true, width: width, height: height, codecPrivate: codecPrivate,
+			})
+		default:
+			if spsErr := h264CheckSPSList(u.sps); spsErr != nil {
+				refuse(fmt.Errorf("delta frame at timestamp %d: %w", u.timestamp, spsErr))
+
+				continue
+			}
+
+			frames = append(frames, videoFrame{data: u.data, timestamp: u.timestamp})
+		}
+	}
+
+	return frames, err
+}
+
+func h264CheckSPSList(list [][]byte) error {
+	for _, nal := range list {
+		if _, err := h264CheckSPS(nal); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}

@@ -830,6 +830,86 @@ func TestH264KeyFrameRefusesSPSBrowsersDoNotSend(t *testing.T) {
 	}
 }
 
+// h264Frames still returns the delta frame after the refused one; the
+// writer drops it until a key frame.
+func TestH264FramesLosesADeltaFrameWhoseSPSIsRefused(t *testing.T) {
+	au0, au1, au2 := testAU(t, 0), testAU(t, 1), testAU(t, 2)
+	pps := au0[2]
+	deltaWith := func(sps []byte) [][]byte {
+		return append([][]byte{au1[0], sps, pps}, au1[1:]...)
+	}
+
+	for name, tt := range map[string]struct {
+		sps  []byte
+		want error
+	}{
+		"16240x16240": {(&testSPS{profile: 66, widthMBsMinus1: 1014, heightMUsMinus1: 1014}).nal(), errOversizedKeyFrame},
+		"4:4:4":       {mustHex(t, h264TestSPS[6].nal), errPixelFormat},
+		"unreadable":  {au0[1][:6], errUnreadableKeyFrame},
+	} {
+		s := (&h264TestSample{seq: 1}).add(1000, h264Packetize(au0, 1200)...)
+		s.add(7000, h264Packetize(deltaWith(tt.sps), 1200)...)
+		s.add(13000, h264Packetize(au2, 1200)...)
+		frames, err := h264Frames(s.packets)
+		require.Len(t, frames, 3, name)
+		assert.True(t, frames[0].keyFrame, name)
+		assert.Equal(t, videoFrame{lost: true}, frames[1], name)
+		assert.False(t, frames[2].lost, name)
+		assert.ErrorIs(t, err, tt.want, name)
+		assert.ErrorContains(t, err, "delta frame at timestamp 7000", name)
+	}
+
+	for name, v := range h264BrowserSPS {
+		s := (&h264TestSample{seq: 1}).add(1000, h264Packetize(au0, 1200)...)
+		s.add(7000, h264Packetize(deltaWith(mustHex(t, v.nal)), 1200)...)
+		frames, err := h264Frames(s.packets)
+		require.NoError(t, err, name)
+		require.Len(t, frames, 2, name)
+		assert.Equal(t, videoFrame{data: wantUnit(0, 0, 0, deltaWith(mustHex(t, v.nal))).data, timestamp: 7000}, frames[1], name)
+	}
+}
+
+func TestCodecH264KeyFrameStart(t *testing.T) {
+	au0 := testAU(t, 0)
+	aud, sps, pps, idr := au0[0], au0[1], au0[2], au0[3]
+	spsFrags := fuA(sps, 10)
+
+	pkt := func(payload []byte) *rtp.Packet { return &rtp.Packet{Payload: payload} }
+	padded := pkt(sps)
+	padded.Padding = true
+
+	for name, tt := range map[string]struct {
+		p    *rtp.Packet
+		want bool
+	}{
+		"single SPS":                 {pkt(sps), true},
+		"STAP-A starting with SPS":   {pkt(stapA(sps, pps)), true},
+		"STAP-A holding SPS second":  {pkt(stapA(aud, sps, pps)), true},
+		"FU-A start of an SPS":       {pkt(spsFrags[0]), true},
+		"FU-A end of an SPS":         {pkt(spsFrags[len(spsFrags)-1]), false},
+		"FU-A start of an IDR":       {pkt(fuA(idr, 100)[0]), false},
+		"single IDR":                 {pkt(idr), false},
+		"single PPS":                 {pkt(pps), false},
+		"STAP-A without SPS":         {pkt(stapA(aud, pps)), false},
+		"STAP-A with SPS after junk": {pkt(append(stapA(pps), 0x00, 0x30, 0x67)), false},
+		"STAP-A cut before the SPS":  {pkt(stapA(pps, sps)[:9]), false},
+		"STAP-A zero-length entry":   {pkt([]byte{0x18, 0x00, 0x00, 0x00, 0x01, 0x67}), false},
+		"STAP-B holding SPS":         {pkt(append([]byte{0x19, 0x00, 0x00}, stapA(sps)[1:]...)), true},
+		"padding packet":             {padded, false},
+		"empty payload":              {pkt(nil), false},
+		"FU-A without FU header":     {pkt([]byte{0x7c}), false},
+		"nil packet":                 {nil, false},
+	} {
+		assert.Equal(t, tt.want, CodecH264.KeyFrameStart(tt.p), name)
+	}
+
+	packets := h264Packetize(au0, 1200)
+	assert.True(t, CodecH264.KeyFrameStart(pkt(packets[0])))
+	for _, p := range packets[1:] {
+		assert.False(t, CodecH264.KeyFrameStart(pkt(p)))
+	}
+}
+
 // checkH264Unit checks the invariants of every unit h264AccessUnits returns.
 func checkH264Unit(t *testing.T, u h264AccessUnit) {
 	t.Helper()
@@ -947,6 +1027,7 @@ func fuzzH264Packets(t *testing.T, in []byte) {
 	var runs []h264AccessUnit
 	var marked []bool // whether each run's last packet has the marker
 	for _, p := range s.packets {
+		assert.NotPanics(t, func() { CodecH264.KeyFrameStart(p) })
 		if p.Padding {
 			continue
 		}
