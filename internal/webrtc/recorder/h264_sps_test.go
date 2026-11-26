@@ -15,7 +15,8 @@ import (
 //	ffmpeg -f lavfi -i testsrc=size=<size>:rate=15 -frames:v 2 -c:v libx264 \
 //	  -profile:v <profile> -pix_fmt <pix_fmt> -x264-params keyint=15<params> -f h264 out.h264
 //
-// with the arguments given on each vector. The sizes were checked with ffprobe.
+// with the arguments given on each vector. The sizes were checked with ffprobe,
+// and the coded sizes with ffmpeg's trace_headers.
 //
 // libx264 writes scaling lists into the PPS only. The "lists in SPS" vectors
 // are the same streams, with the PPS lists moved into the SPS and the PPS
@@ -29,40 +30,48 @@ var h264TestSPS = []struct {
 	profile     uint8
 	constraints uint8
 	level       uint8
+	id          uint32
 	chroma      int
 	depth       int
 	width       int
 	height      int
+	codedWidth  int
+	codedHeight int
 	pps         string
 }{
 	{
 		// 640x360, baseline, yuv420p
 		name: "baseline 640x360", nal: "6742c016d900a02ff970110000030001000003001e0f162e48",
 		profile: 66, constraints: 0xc0, level: 22, chroma: 1, depth: 8, width: 640, height: 360,
+		codedWidth: 640, codedHeight: 368,
 		pps: "68cb83cb20",
 	},
 	{
 		// 1920x1080, main, yuv420p
 		name: "main 1920x1080", nal: "674d4028eca03c0113f2e0220000030002000003003c1e30632c",
 		profile: 77, constraints: 0x40, level: 40, chroma: 1, depth: 8, width: 1920, height: 1080,
+		codedWidth: 1920, codedHeight: 1088,
 		pps: "68ebe3cb20",
 	},
 	{
 		// 480x270, high, yuv420p
 		name: "high 480x270", nal: "67640015acd941e08feb0110000003001000000301e0f162d960",
 		profile: 100, level: 21, chroma: 1, depth: 8, width: 480, height: 270,
+		codedWidth: 480, codedHeight: 272,
 		pps: "68ebe3cb22c0",
 	},
 	{
 		// 320x180, high, yuv420p
 		name: "high 320x180", nal: "6764000cacd941419f9f0110000003001000000301e0f1429960",
 		profile: 100, level: 12, chroma: 1, depth: 8, width: 320, height: 180,
+		codedWidth: 320, codedHeight: 192,
 		pps: "68ebe3cb22c0",
 	},
 	{
 		// 640x360, high, yuv420p, cqm=jvt (the JVT lists are the defaults, so no list is coded)
 		name: "high cqm=jvt", nal: "67640016acd940a02ff970110000030001000003001e0f162d96",
 		profile: 100, level: 22, chroma: 1, depth: 8, width: 640, height: 360,
+		codedWidth: 640, codedHeight: 368,
 		pps: "68ebe3cb3002c0",
 	},
 	{
@@ -71,12 +80,14 @@ var h264TestSPS = []struct {
 		nal: "67640016ad909264e4c9212124c9c99242956baf5f5fafebf5f5ebad552ad75ebebf5fd7ebebd75a" +
 			"ad940a02ff970110000003001000000301e0f162d960",
 		profile: 100, level: 22, chroma: 1, depth: 8, width: 640, height: 360,
+		codedWidth: 640, codedHeight: 368,
 		pps: "68ebe3cb22c0",
 	},
 	{
 		// 640x360, high444, yuv444p
 		name: "high 4:4:4", nal: "67f40016919b281405ff138088000003000800000300f078b16cb0",
 		profile: 244, level: 22, chroma: 3, depth: 8, width: 640, height: 360,
+		codedWidth: 640, codedHeight: 368,
 		pps: "68ebe3c448",
 	},
 	{
@@ -85,24 +96,28 @@ var h264TestSPS = []struct {
 		name:    "high 4:4:4 lists in SPS",
 		nal:     "67f4001691b2124c9c992424249939324801b281405ff1380880000003008000000f078b16cb",
 		profile: 244, level: 22, chroma: 3, depth: 8, width: 640, height: 360,
+		codedWidth: 640, codedHeight: 368,
 		pps: "68ebe3c44044",
 	},
 	{
 		// 640x360, high422, yuv422p
 		name: "high 4:2:2", nal: "677a0016bcd940a02ff89c0440000003004000000783c58b6580",
 		profile: 122, level: 22, chroma: 2, depth: 8, width: 640, height: 360,
+		codedWidth: 640, codedHeight: 368,
 		pps: "68ebe3cb22c0",
 	},
 	{
 		// 640x360, high, yuv420p, interlaced=1 (frame_mbs_only_flag 0, coded 640x384)
 		name: "high interlaced", nal: "67640016acd940a063f3e0220000030002000003003c3e28532c",
 		profile: 100, level: 22, chroma: 1, depth: 8, width: 640, height: 360,
+		codedWidth: 640, codedHeight: 384,
 		pps: "68fba3cb22c0",
 	},
 	{
 		// 320x180, high10, yuv420p10le
 		name: "high10 320x180", nal: "676e000ca6cd941419f9f0110000030001000003001e0f142996",
 		profile: 110, level: 12, chroma: 1, depth: 10, width: 320, height: 180,
+		codedWidth: 320, codedHeight: 192,
 		pps: "68ebe3cb22c0",
 	},
 	{
@@ -110,12 +125,14 @@ var h264TestSPS = []struct {
 		// GStreamer's h264parse both read it as 640x360.
 		name: "one 4x4 list", nal: "6764001fadffff80b405017fca80",
 		profile: 100, level: 31, chroma: 1, depth: 8, width: 640, height: 360,
+		codedWidth: 640, codedHeight: 368,
 		pps: "68ebe3cb22c0",
 	},
 	{
 		// LiveKit's blank key frame SPS (pkg/sfu/downtrack.go H264KeyFrame2x2SPS).
 		name: "livekit blank 2x2", nal: "6742c01f0fd91f888884000003000400000300c83c60c920",
-		profile: 66, constraints: 0xc0, level: 31, chroma: 1, depth: 8, width: 2, height: 2,
+		profile: 66, constraints: 0xc0, level: 31, id: 30, chroma: 1, depth: 8, width: 2, height: 2,
+		codedWidth: 16, codedHeight: 16,
 		pps: "6887cb83cb20",
 	},
 }
@@ -136,11 +153,14 @@ func TestParseH264SPSRealStreams(t *testing.T) {
 				profileIDC:      v.profile,
 				constraints:     v.constraints,
 				levelIDC:        v.level,
+				id:              v.id,
 				chromaFormatIDC: v.chroma,
 				bitDepthLuma:    v.depth,
 				bitDepthChroma:  v.depth,
 				width:           v.width,
 				height:          v.height,
+				codedWidth:      v.codedWidth,
+				codedHeight:     v.codedHeight,
 			}, sps)
 		})
 	}

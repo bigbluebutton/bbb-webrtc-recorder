@@ -1,6 +1,7 @@
 package recorder
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,6 +42,26 @@ type videoFrame struct {
 	width, height int
 	codecPrivate  []byte
 }
+
+// errUnusableKeyFrame is a key frame that cannot start decoding. Its
+// parameter sets are missing, or its picture is as small as LiveKit's blank
+// frames at a downtrack's close.
+var errUnusableKeyFrame = errors.New("key frame that cannot start decoding")
+
+// Frames refused for their parameter sets. Unlike LiveKit's blank frames,
+// they are not routine.
+var (
+	errOversizedKeyFrame  = errors.New("invalid dimensions")
+	errUnreadableKeyFrame = errors.New("unknown dimensions")
+	errPixelFormat        = errors.New("unsupported pixel format")
+	errAvcCKeyFrame       = errors.New("parameter sets avcC cannot hold")
+)
+
+// errCutFrame is a frame cut before it is whole, with no packet lost: the
+// next frame or the end of the sample comes first. It is routine: LiveKit
+// cuts frames this way at a simulcast layer switch, and when it pauses a
+// downtrack.
+var errCutFrame = errors.New("cut short")
 
 // FormatFor returns Matroska if the recorder writes one of mimeTypes and
 // WebM cannot hold it. A codec it does not write fails in either format.

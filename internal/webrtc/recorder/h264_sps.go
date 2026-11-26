@@ -15,11 +15,14 @@ const (
 var errH264ShortRead = errors.New("read past the end")
 
 // h264SPS holds the SPS fields the recorder needs. width and height are the
-// cropped display size.
+// cropped display size. codedWidth and codedHeight are the size in pixels
+// before cropping, a whole number of macroblocks.
 type h264SPS struct {
 	profileIDC, constraints, levelIDC             uint8
+	id                                            uint32 // seq_parameter_set_id
 	chromaFormatIDC, bitDepthLuma, bitDepthChroma int
 	width, height                                 int
+	codedWidth, codedHeight                       int
 }
 
 // h264HighProfile reports whether an SPS with this profile_idc codes
@@ -144,7 +147,7 @@ func parseH264SPS(nal []byte) (h264SPS, error) {
 		bitDepthLuma:    8,
 		bitDepthChroma:  8,
 	}
-	r.ue() // seq_parameter_set_id
+	s.id = r.ue()
 
 	separateColourPlanes := false
 	if h264HighProfile(s.profileIDC) {
@@ -229,15 +232,17 @@ func parseH264SPS(nal []byte) (h264SPS, error) {
 		cropUnitX = subWidth
 		cropUnitY = subHeight * (2 - frameMBsOnly)
 	}
-	width := widthMBs*16 - cropUnitX*(cropLeft+cropRight)
-	height := (2-frameMBsOnly)*heightMapUnits*16 - cropUnitY*(cropTop+cropBottom)
+	codedWidth, codedHeight := widthMBs*16, (2-frameMBsOnly)*heightMapUnits*16
+	width := codedWidth - cropUnitX*(cropLeft+cropRight)
+	height := codedHeight - cropUnitY*(cropTop+cropBottom)
 	if width <= 0 || height <= 0 {
 		return h264SPS{}, fmt.Errorf("SPS cropping leaves %dx%d", width, height)
 	}
-	if int64(int(width)) != width || int64(int(height)) != height {
-		return h264SPS{}, fmt.Errorf("SPS size %dx%d does not fit int", width, height)
+	if int64(int(codedWidth)) != codedWidth || int64(int(codedHeight)) != codedHeight {
+		return h264SPS{}, fmt.Errorf("SPS size %dx%d does not fit int", codedWidth, codedHeight)
 	}
 	s.width, s.height = int(width), int(height)
+	s.codedWidth, s.codedHeight = int(codedWidth), int(codedHeight)
 	return s, nil
 }
 
