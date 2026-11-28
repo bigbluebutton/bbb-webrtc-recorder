@@ -231,7 +231,8 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
   `TestBrowserH264CameraDecodesAcrossALayerSwitch` decodes a browser's camera
   across layer switches.
   `TestBrowserVP8CameraWithH264Backup` records a VP8 camera with an H.264
-  backup.
+  backup. `TestBrowserH264ScreenShare` covers the large key frames of a
+  screen share.
 - **Code:** `h264.go`, `h264_sps.go` and `frames.go` in
   `internal/webrtc/recorder`, and `trackbuffer.go` in
   `internal/webrtc/livekit`.

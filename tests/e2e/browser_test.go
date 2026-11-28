@@ -542,6 +542,55 @@ func (p *BrowserPeer) CameraLayers(sid string) map[string]bool {
 	return layers
 }
 
+// ScreenPreset is a livekit-client VideoPreset of a screen share.
+type ScreenPreset struct {
+	Width        int `json:"width"`
+	Height       int `json:"height"`
+	MaxBitrate   int `json:"maxBitrate"` // bps
+	MaxFramerate int `json:"maxFramerate"`
+}
+
+// bbbScreenCaptureFPS is the frame rate BBB's client captures a screen at
+// (settings.yml, public.media.livekit.screenshare.constraints.video).
+const bbbScreenCaptureFPS = 15
+
+// bbbScreenPresets are the presets BBB's client resolves from settings.yml
+// (public.media.livekit.screenshare.presets) for a capture at
+// bbbScreenCaptureFPS, lowest first. Their size is the constraints' max,
+// 2560x1600. livekit-client does not scale a layer up, so both layers have
+// the capture's size.
+var bbbScreenPresets = []ScreenPreset{
+	{Width: 2560, Height: 1600, MaxBitrate: 500_000, MaxFramerate: 5},
+	{Width: 2560, Height: 1600, MaxBitrate: 1_500_000, MaxFramerate: 15},
+}
+
+// PublishBBBScreenCanvas publishes a width x height canvas, captured at
+// bbbScreenCaptureFPS, as BBB's client publishes a screen share
+// (imports/api/screenshare/client/bridge/livekit.ts) with publishOptions'
+// videoCodec set to videoCodec. It is simulcast, with bbbScreenPresets and
+// livekit-client's default VP8 backup. The canvas shows a slide; DrawScreen
+// shows others. It waits until LiveKit lists the track.
+func (p *BrowserPeer) PublishBBBScreenCanvas(name string, width, height int, videoCodec string) *BrowserTrack {
+	p.b.t.Helper()
+
+	var published struct{ TrackSid string }
+	p.b.call("publishScreenCanvas", map[string]any{
+		"peer": p.Identity, "name": name, "width": width, "height": height,
+		"fps": bbbScreenCaptureFPS, "videoCodec": videoCodec, "presets": bbbScreenPresets,
+	}, &published)
+	p.waitListed(published.TrackSid, true)
+
+	return &BrowserTrack{SID: published.TrackSid}
+}
+
+// DrawScreen paints scene on the canvas of PublishBBBScreenCanvas: by
+// scene % 3, a slide, a code editor or a web page. Each scene's text differs.
+func (p *BrowserPeer) DrawScreen(scene int) {
+	p.b.t.Helper()
+
+	p.b.call("drawScreen", map[string]any{"peer": p.Identity, "scene": scene}, nil)
+}
+
 // RoomEvent is a livekit-client event the page saw on its room.
 type RoomEvent struct {
 	Event   string // livekit-client's RoomEvent value, e.g. "reconnecting"
