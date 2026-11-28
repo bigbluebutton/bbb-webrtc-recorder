@@ -1,0 +1,483 @@
+//go:build e2e && linux
+
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
+	"github.com/google/uuid"
+	lkcodec "github.com/livekit/mediatransportutil/pkg/codec"
+	"github.com/livekit/protocol/livekit"
+	lksdk "github.com/livekit/server-sdk-go/v2"
+	"github.com/pion/rtp/codecs"
+	"github.com/pion/webrtc/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	// The recorder's livekit.go videoJitterLatency. Its jitter buffer drops
+	// a frame still incomplete this long after its first packet. The track
+	// buffer then asks for a key frame (packet_drop).
+	videoJitterLatency = 2 * time.Second
+	// A frame is slow when its jitter buffer sample takes this long (see
+	// assertScreenFramesWritten). The read loop hands a packet to the jitter
+	// buffer up to readToArrival after the trace reads it, later on a loaded
+	// runner under -race. The buffer's timer can only fire late. 200 ms is a
+	// chosen margin for that, 40 times readToArrival, not a derived bound.
+	slowFrameSpan = videoJitterLatency - 200*time.Millisecond
+)
+
+// TestBrowserH264ScreenShare publishes a 1920x1080 canvas from Chromium as
+// BBB's client publishes a screen share in H.264. The canvas shows a slide,
+// a code editor or a web page, a new one every 1.5 s for 21 s. Both layers
+// encode about 5 fps (see publishScreenCanvas in runner.mjs). Midway a
+// viewer joins, and LiveKit asks Chromium for a key frame, which the
+// recorder gets too.
+//
+// A key frame of a full screen spans far more FU-A packets than a camera's,
+// and Chromium's pacer takes hundreds of ms to send it. How long depends on
+// how fast Chromium's bandwidth estimate rises, not on the layer LiveKit
+// forwards. In a typical run the slowest key frame takes about 0.6 to
+// 0.95 s. In a first run on a cold host, key frames have taken up to about
+// 1.9 s, close to the jitter buffer's 2 s.
+//
+// The jitter buffer drops a frame that takes longer, a known limit.
+// assertScreenFramesWritten checks the file by the buffer's rules. So the
+// test fails if the recorder's videoJitterLatency drops below the run's
+// slowest key frame. A latency between that and slowFrameSpan passes a
+// typical run.
+//
+// The .mkv file must have the screen's size, and pass the oracle's H.264
+// checks and ffmpeg's, as in TestH264ClipDecodes.
+func TestBrowserH264ScreenShare(t *testing.T) {
+	RequireBrowser(t)
+
+	const (
+		width, height = 1920, 1080
+		// A new screen this often, as a presenter moves through slides and
+		// windows.
+		showEvery = 1500 * time.Millisecond
+		screens   = 14
+		// The viewer joins after this many screens, 9 s into the
+		// recording.
+		viewerAfter = 6
+		// lksdk calls OnTrackSubscribed on the viewer's first packet, after
+		// ICE and DTLS (0.1-0.3 s on loopback). That packet is padding LiveKit
+		// sends until the key frame arrives. 10 s leaves room for a slow
+		// runner.
+		viewerSubscribeWithin = 10 * time.Second
+		// After the subscription, how long the test waits for Chromium to
+		// count the viewer's PLI. Chromium sent the key frame after the PLI,
+		// but the page reads the count through getStats, which can lag by a
+		// few hundred ms.
+		viewerPLIWithin = time.Second
+		// Frames read but not written at stop, as in the baseline.
+		stopTailFrames = 1
+	)
+
+	s := NewStack(t, StackOptions{RecorderConfig: fullTracePayloads(t)})
+	room := "e2e-browser-h264-screen-" + uuid.NewString()[:8]
+	peer := s.NewBrowser().JoinAsBBB(room, "e2e-presenter")
+	screen := peer.PublishBBBScreenCanvas("screenshare", width, height, "h264")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+
+	listed, err := s.LiveKit.listedTracks(ctx, room, peer.Identity)
+	require.NoError(t, err)
+	require.Contains(t, listed, screen.SID)
+	assert.Equal(t, livekit.TrackSource_SCREEN_SHARE, listed[screen.SID].Source, "the source LiveKit lists")
+	assert.Equal(t, []string{mimeH264, "video/vp8"}, publicationCodecs(listed[screen.SID]), "the codecs LiveKit lists")
+
+	// livekit-client signals bbbScreenPresets as q and h, at the capture's
+	// size: both presets are larger.
+	layers := []*livekit.VideoLayer{
+		{Quality: livekit.VideoQuality_LOW, Width: width, Height: height, Bitrate: uint32(bbbScreenPresets[0].MaxBitrate)},
+		{Quality: livekit.VideoQuality_MEDIUM, Width: width, Height: height, Bitrate: uint32(bbbScreenPresets[1].MaxBitrate)},
+	}
+	assert.Equal(t, layerSizes(layers), layerSizes(listedLayers(ctx, t, s.LiveKit, room, screen.SID, webrtc.MimeTypeH264)),
+		"the H.264 layers LiveKit lists")
+
+	// LiveKit can ask either layer for a key frame. The count does not tell
+	// which subscriber a request is for, so any request passes the check.
+	plis := func() int {
+		n := 0
+		for _, st := range peer.SenderStats(screen.SID) {
+			n += st.PLICount
+		}
+
+		return n
+	}
+
+	rec := record(ctx, t, s, room, screen.SID)
+	assert.Equal(t, []string{mimeH264}, rec.Codecs, "startRecordingResponse codecs")
+
+	next := time.Now()
+	for scene := 1; scene <= screens; scene++ {
+		next = next.Add(showEvery)
+		time.Sleep(time.Until(next))
+		peer.DrawScreen(scene)
+
+		if scene != viewerAfter {
+			continue
+		}
+
+		before, joined := plis(), time.Now()
+		subscribed := joinViewer(t, s, room, "e2e-viewer", screen.SID)
+		select {
+		case <-subscribed:
+			t.Logf("viewer: subscribed %v after joining", time.Since(joined))
+			// Polled on the test's goroutine, as SenderStats needs.
+			deadline := time.Now().Add(viewerPLIWithin)
+			for plis() <= before && time.Now().Before(deadline) {
+				time.Sleep(50 * time.Millisecond)
+			}
+			assert.Greater(t, plis(), before,
+				"key frame requests to Chromium, on either layer, from the viewer's join to %v after its subscription", viewerPLIWithin)
+		case <-time.After(viewerSubscribeWithin):
+			assert.Fail(t, "the viewer did not subscribe to the screen share, so it asked for no key frame",
+				"within %v", viewerSubscribeWithin)
+		}
+	}
+	// Let the last screen's key frame arrive. At the stop, the readers flush
+	// the jitter buffer before the writer closes. So a frame complete by then
+	// is written, and an incomplete one is not required.
+	time.Sleep(time.Until(next.Add(videoJitterLatency)))
+
+	_, err = s.Driver.StopAndWait(ctx, rec.SessionID)
+	require.NoError(t, err)
+
+	sent := false
+	for rid, st := range peer.SenderStats(screen.SID) {
+		t.Logf("sender %q: %s by %s, %d packets, %d PLIs", rid, st.Codec, st.EncoderImplementation, st.PacketsSent, st.PLICount)
+		if st.PacketsSent > 0 {
+			sent = true
+			assert.True(t, strings.EqualFold(mimeH264, st.Codec), "sender %q codec %s", rid, st.Codec)
+		}
+	}
+	assert.True(t, sent, "Chromium sent the screen")
+
+	out := ReadOutput(t, rec, screen.SID)
+	mkv := out.WebM
+	t.Logf("mkv: blocks=%d h264Keyframes=%d size=%dx%d pts=[%d,%d] maxGap=%dms repeatedPTS=%d; trace: frames=%d plis=%v",
+		mkv.Blocks, mkv.H264Keyframes, mkv.Width, mkv.Height, mkv.FirstPTS, mkv.LastPTS, mkv.MaxGapMs,
+		len(mkv.DuplicatePTS), out.ReadFrames, out.PLIs)
+
+	require.Equal(t, oracle.CodecH264, mkv.Codec)
+	assert.Equal(t, fmt.Sprintf("%dx%d", width, height), fmt.Sprintf("%dx%d", mkv.Width, mkv.Height), "the track's size")
+	assert.NoError(t, mkv.CheckH264())
+	// Not CheckNoDuplicatePTS: LiveKit can switch the recorder's layer, and
+	// two layers' frames of one capture can then share a PTS.
+	assert.NoError(t, mkv.CheckMonotonic())
+
+	assertScreenFramesWritten(t, out, stopTailFrames)
+
+	require.GreaterOrEqual(t, len(mkv.PTS), 2, "blocks")
+	last := time.Duration(mkv.PTS[len(mkv.PTS)-1]-mkv.PTS[len(mkv.PTS)-2]) * time.Millisecond
+	span := time.Duration(mkv.LastPTS-mkv.FirstPTS)*time.Millisecond + last
+	t.Run("ffmpeg", func(t *testing.T) {
+		checkDecodes(t, rec.Path, mkv.Blocks, span, time.Duration(mkv.MaxGapMs)*time.Millisecond)
+	})
+}
+
+// joinViewer joins room as a subscriber of every track, and reads what it
+// gets. It takes lksdk's default codecs, H.264 among them, as a browser
+// does, so LiveKit keeps sending H.264 (see
+// TestH264CodecRegressionStopsAsClosed). The channel it returns closes when
+// it subscribes to the track sid. It leaves when the test ends.
+func joinViewer(t *testing.T, s *Stack, room, identity, sid string) <-chan struct{} {
+	t.Helper()
+
+	subscribed := make(chan struct{})
+	var once sync.Once
+	viewer, err := lksdk.ConnectToRoomWithToken(s.LiveKit.URL, s.LiveKit.Token(t, room, identity, nil),
+		&lksdk.RoomCallback{ParticipantCallback: lksdk.ParticipantCallback{
+			OnTrackSubscribed: func(track *webrtc.TrackRemote, pub *lksdk.RemoteTrackPublication, _ *lksdk.RemoteParticipant) {
+				if pub.SID() == sid {
+					once.Do(func() { close(subscribed) })
+				}
+				go func() {
+					for {
+						if _, _, err := track.ReadRTP(); err != nil {
+							return
+						}
+					}
+				}()
+			},
+		}},
+		lksdk.WithAutoSubscribe(true))
+	require.NoError(t, err)
+	t.Cleanup(viewer.Disconnect)
+
+	return subscribed
+}
+
+// screenFrame is an H.264 frame in a trace.
+type screenFrame struct {
+	TS      uint32
+	Packets int
+	Bytes   int
+	// Key reports that its first packet starts with an SPS, as LiveKit
+	// detects a key frame.
+	Key bool
+	// Complete reports that its first packet starts a NAL unit, and that
+	// every packet from it to the marker was read.
+	Complete bool
+	// Span is the time from its first packet read to its last. The jitter
+	// buffer drops the frame when Span reaches its latency.
+	Span time.Duration
+	// SampleSpan is the time from the first read of the jitter buffer
+	// sample that the frame ends to the frame's last read. It is longer than
+	// Span after a cut frame (see screenFramesRead). The buffer asks for a
+	// key frame when SampleSpan reaches its latency.
+	SampleSpan time.Duration
+}
+
+// screenFramesRead returns the frames of tr in the order of their first
+// reads. A packet read again, e.g. over RTX, counts at its first read.
+//
+// The samples follow the vendored jitter buffer
+// (third_party/media-sdk/jitter). A sample runs from a packet that starts a
+// NAL unit to the next marker, with no sequence gap (isComplete). The
+// buffer counts its latency from the sample's first packet (popReady).
+//
+// LiveKit cuts a frame at a layer switch, and sends the new layer's key
+// frame right after it with no sequence gap. The cut frame has no marker,
+// so its sample ends with the key frame. Several cut frames in a row make
+// one sample.
+//
+// Once the latency passes, the buffer drops the cut frames' packets, each
+// when it has waited the latency, and asks for a key frame
+// (dropIncomplete). The key frame waits from its own first packet, so only
+// its Span decides whether the buffer drops it.
+//
+// LiveKit 1.13.5 to 1.13.9 give padding a payload, which the buffer also
+// takes as a NAL unit with no marker. Padding read before any media never
+// reaches a sample: the buffer drops padding until its first sample. The
+// test takes padding from the first media read on, which can only lengthen
+// a sample.
+// Padding with no payload is a sample of its own (paddingDepacketizer in
+// trackbuffer.go).
+func screenFramesRead(tr *corpus.Trace) []screenFrame {
+	type frameReads struct {
+		first, last int64  // µs
+		head, tail  uint16 // the lowest and highest sequence numbers read
+		marker      uint16
+		marked      bool
+		headPay     []byte
+		lens        map[uint16]int // payload length by sequence number
+	}
+
+	read := map[uint16]bool{} // media and padding
+	var order []uint32
+	frames := map[uint32]*frameReads{}
+	pads := map[uint16]int64{} // the reads of padding with a payload, by sequence number
+	for _, r := range tr.Records {
+		if r.T != corpus.RecordRTP || read[r.Seq] {
+			continue
+		}
+		read[r.Seq] = true
+		if r.Pad {
+			if len(r.Pay) > 0 && len(order) > 0 {
+				pads[r.Seq] = r.AtUs
+			}
+
+			continue
+		}
+
+		f := frames[r.TS]
+		if f == nil {
+			f = &frameReads{first: r.AtUs, last: r.AtUs, head: r.Seq, tail: r.Seq, headPay: r.Pay, lens: map[uint16]int{}}
+			frames[r.TS] = f
+			order = append(order, r.TS)
+		}
+		f.first, f.last = min(f.first, r.AtUs), max(f.last, r.AtUs)
+		f.lens[r.Seq] = r.PLen
+		if int16(r.Seq-f.head) < 0 {
+			f.head, f.headPay = r.Seq, r.Pay
+		}
+		if int16(r.Seq-f.tail) > 0 {
+			f.tail = r.Seq
+		}
+		if r.M {
+			f.marker, f.marked = r.Seq, true
+		}
+	}
+
+	// readUpTo reports whether f's first packet starts a NAL unit, and
+	// every packet from it to last was read.
+	readUpTo := func(f *frameReads, last uint16) bool {
+		if !(&codecs.H264Packet{}).IsPartitionHead(f.headPay) {
+			return false
+		}
+		for seq := f.head; seq != last; seq++ {
+			if !read[seq] {
+				return false
+			}
+		}
+
+		return true
+	}
+	cut := map[uint16]*frameReads{} // by the last packet read
+	for _, f := range frames {
+		if !f.marked && readUpTo(f, f.tail) {
+			cut[f.tail] = f
+		}
+	}
+	// sampleFirst returns the first read of the sample that ends with the
+	// frame whose first packet is head, and whose first read is first.
+	sampleFirst := func(head uint16, first int64) int64 {
+		for {
+			if at, ok := pads[head-1]; ok {
+				first, head = min(first, at), head-1
+			} else if c := cut[head-1]; c != nil {
+				first, head = min(first, c.first), c.head
+			} else {
+				return first
+			}
+		}
+	}
+
+	out := make([]screenFrame, 0, len(order))
+	for _, ts := range order {
+		f := frames[ts]
+		sf := screenFrame{
+			TS: ts, Packets: len(f.lens), Key: lkcodec.IsH264KeyFrame(f.headPay),
+			Complete:   f.marked && readUpTo(f, f.marker),
+			Span:       time.Duration(f.last-f.first) * time.Microsecond,
+			SampleSpan: time.Duration(f.last-sampleFirst(f.head, f.first)) * time.Microsecond,
+		}
+		for _, n := range f.lens {
+			sf.Bytes += n
+		}
+		out = append(out, sf)
+	}
+
+	return out
+}
+
+// TestScreenFrameSamples checks the samples screenFramesRead finds on a
+// synthetic trace. It runs without a browser.
+func TestScreenFrameSamples(t *testing.T) {
+	var records []corpus.Record
+	add := func(atMs int64, seq uint16, ts uint32, marker, pad bool, pay ...byte) {
+		records = append(records, corpus.Record{
+			T: corpus.RecordRTP, AtUs: atMs * 1000, Seq: seq, TS: ts, M: marker, Pad: pad, PLen: len(pay), Pay: pay,
+		})
+	}
+	sps, idr, delta, fuStart := []byte{0x67, 0x42}, []byte{0x65, 0x88}, []byte{0x41, 0x9a}, []byte{0x7c, 0x85}
+	padding := make([]byte, 255)
+
+	add(0, 1, 900, false, true, padding...)
+	add(100, 2, 1000, false, false, sps...)
+	add(150, 3, 1000, true, false, idr...)
+	// Two cut frames, then a key frame.
+	add(200, 4, 2000, false, false, fuStart...)
+	add(250, 5, 2001, false, false, fuStart...)
+	add(300, 6, 2002, false, false, sps...)
+	add(700, 7, 2002, true, false, idr...)
+	add(800, 8, 2002, false, true, padding...)
+	add(850, 9, 3000, true, false, delta...)
+	add(900, 10, 3000, false, true)
+	add(950, 11, 4000, true, false, delta...)
+	// A cut frame, then a sequence gap: 13 is never read.
+	add(1000, 12, 5000, false, false, fuStart...)
+	add(1100, 14, 6000, true, false, delta...)
+
+	samples := map[uint32]time.Duration{}
+	for _, f := range screenFramesRead(&corpus.Trace{Records: records}) {
+		if f.Complete {
+			samples[f.TS] = f.SampleSpan
+		}
+		if f.TS == 2002 {
+			assert.Equal(t, 400*time.Millisecond, f.Span, "the key frame's own span")
+		}
+	}
+	assert.Equal(t, map[uint32]time.Duration{
+		1000: 50 * time.Millisecond, 2002: 500 * time.Millisecond, 3000: 50 * time.Millisecond, 4000: 0, 6000: 0,
+	}, samples, "the sample spans of the complete frames")
+}
+
+// assertScreenFramesWritten checks the frames of out's trace, which must
+// hold whole payloads (fullTracePayloads), against its file.
+//
+// A complete frame is slow when its SampleSpan is slowFrameSpan or more.
+// Only then may the recorder send a packet_drop request, and a slow frame
+// may be missing from the file.
+//
+// The file must hold every complete key frame whose own Span is under
+// slowFrameSpan, from the first one read. This includes a slow key frame,
+// as the jitter buffer then drops only the cut frames before it.
+//
+// As in TestBrowserH264Camera, at most stopTailFrames frames read may be
+// missing from the file. The bound leaves out the frames the recorder
+// cannot write:
+//   - frames read before the first complete key frame;
+//   - incomplete frames, e.g. one cut at a layer switch;
+//   - a missing slow frame, and the frames after it until the next key
+//     frame.
+func assertScreenFramesWritten(t *testing.T, out *Output, stopTailFrames int) {
+	t.Helper()
+
+	written := map[uint32]bool{}
+	for _, b := range pairBlocks(t, out.FilePath, readFrames(t, out.Trace), out.Trace.Header.ClockRate) {
+		written[b.Frame.TS] = true
+	}
+
+	var complete, slow, required, unwritable int
+	var slowest time.Duration
+	var missing []string
+	started, dropped := false, false
+	for _, f := range screenFramesRead(out.Trace) {
+		isSlow := f.Complete && f.SampleSpan >= slowFrameSpan
+		if f.Complete {
+			complete, slowest = complete+1, max(slowest, f.SampleSpan)
+		}
+		if isSlow {
+			slow++
+		}
+		if f.Key || isSlow {
+			note := ""
+			if isSlow {
+				note = " (slow)"
+			}
+			t.Logf("frame ts=%d key=%v: %d bytes in %d packets, arrived over %v, its sample over %v; complete=%v written=%v%s",
+				f.TS, f.Key, f.Bytes, f.Packets, f.Span, f.SampleSpan, f.Complete, written[f.TS], note)
+		}
+
+		switch {
+		case f.Key && f.Complete && f.Span < slowFrameSpan:
+			started, required, dropped = true, required+1, false
+			if !written[f.TS] {
+				missing = append(missing, fmt.Sprintf("ts=%d (%d packets over %v)", f.TS, f.Packets, f.Span))
+			}
+		case isSlow:
+			started, dropped = started || f.Key, !written[f.TS]
+			if dropped {
+				unwritable++
+			}
+		case !started, !f.Complete, dropped:
+			unwritable++
+		}
+	}
+
+	t.Logf("frames: %d read, %d complete, %d slow, %d written, %d unwritable; key frames: %d required, %d missing; "+
+		"the slowest sample arrived over %v",
+		out.ReadFrames, complete, slow, out.WebM.Blocks, unwritable, required, len(missing), slowest)
+	assert.Positive(t, required, "complete key frames that arrived within %v", slowFrameSpan)
+	assert.Empty(t, missing, "complete key frames that arrived within %v but are not in the file", slowFrameSpan)
+	// With a slow frame in the run, packet_drop requests are not counted.
+	if slow == 0 {
+		assert.Zero(t, out.PLIs[reasonPacketDrop], "packet_drop key frame requests with no frame slower than %v", slowFrameSpan)
+	}
+	assert.LessOrEqual(t, out.WebM.Blocks, out.ReadFrames, "frames written but never read")
+	assert.LessOrEqual(t, out.ReadFrames-out.WebM.Blocks, stopTailFrames+unwritable, "frames read but not written")
+}
