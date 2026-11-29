@@ -31,8 +31,8 @@ jobs:
       - name: Get dependencies
         run: go mod tidy
 
-      # The recorder's H.264 decode test needs ffmpeg. FFMPEG_REQUIRED
-      # below makes it fail, not skip, when ffmpeg is missing.
+      # Recorder tests that call requireFFmpeg need ffmpeg.
+      # FFMPEG_REQUIRED below makes them fail, not skip, when it is missing.
       - name: Install ffmpeg
         run: |
           sudo apt-get update

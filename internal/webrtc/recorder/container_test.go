@@ -2,7 +2,9 @@ package recorder
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/at-wat/ebml-go"
@@ -81,10 +83,41 @@ func TestOpenContainerWritesWebMTracks(t *testing.T) {
 	}, tracks[0])
 	assert.Equal(t, webm.TrackEntry{
 		Name: "Audio", TrackNumber: 2, TrackUID: 54321, CodecID: "A_OPUS", TrackType: 2,
-		Audio: &webm.Audio{SamplingFrequency: 48000, Channels: 2},
+		CodecPrivate: []byte{'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0, 0, 0x80, 0xbb, 0, 0, 0, 0, 0},
+		SeekPreRoll:  80_000_000,
+		Audio:        &webm.Audio{SamplingFrequency: 48000, Channels: 2},
 	}, tracks[1])
 
 	assert.Equal(t, [][]int64{{0, 33}, {0}}, readBlocks(t, file))
+}
+
+// MP4 holds Opus only with its identification header, so a stream copy
+// fails on a track entry without one.
+func TestOpenContainerOpusTrackCopiesToMP4(t *testing.T) {
+	requireFFmpeg(t)
+
+	for _, f := range []Format{FormatWebM, FormatMKV} {
+		file := filepath.Join(t.TempDir(), "audio"+f.Extension())
+		writers, err := openContainer(file, 0o600, f, []trackConfig{{codec: CodecOpus}}, 32)
+		require.NoError(t, err)
+		for i := range 10 {
+			_, err := writers[0].Write(true, int64(i*20), []byte{0xFC, 0xFF, 0xFE})
+			require.NoError(t, err)
+		}
+		require.NoError(t, writers[0].Close())
+
+		// The test reads the copy back, because ffmpeg's exit status and
+		// messages vary by version. ffmpeg 4.2 exits 0 when it refuses the
+		// track, and 8.0 reports a parser error at the end of every Opus copy
+		// from Matroska. -strict -2 lets ffmpeg 4.2 write Opus in MP4 at all.
+		mp4 := filepath.Join(t.TempDir(), "audio.mp4")
+		out, err := exec.Command("ffmpeg", "-v", "error", "-i", file, "-c", "copy", "-strict", "-2", mp4).CombinedOutput()
+		require.NoError(t, err, "%s: %s", f, out)
+
+		probe, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", mp4).CombinedOutput()
+		require.NoError(t, err, "%s: %s%s", f, out, probe)
+		assert.Equal(t, "opus", strings.TrimSpace(string(probe)), "%s: %s", f, out)
+	}
 }
 
 func TestOpenContainerWritesMatroskaWithCodecPrivate(t *testing.T) {
