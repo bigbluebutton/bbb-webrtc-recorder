@@ -78,8 +78,10 @@ func fenceOpus(t *testing.T, o corpus.OpusOptions, ops ...corpus.Op) []corpus.Re
 	return recs
 }
 
-// fenceCases covers both VP8 assemblers, Opus and two-track files. The
-// streams wrap their sequence numbers and timestamps.
+// fenceCases covers both VP8 assemblers, Opus and two-track files, on
+// streams that wrap their sequence numbers and timestamps. No case makes
+// the block sorter hold more than about 20 blocks, far below its limit.
+// So the fence misses most changes to that limit.
 func fenceCases(t *testing.T) []fenceCase {
 	camera := corpus.VP8Options{
 		FPS: 30, Frames: 90, KeyInterval: 30, KeyPackets: 4, DeltaPackets: 2,
@@ -97,6 +99,11 @@ func fenceCases(t *testing.T) []fenceCase {
 
 	clean := fenceVP8(t, camera)
 	loss := fenceVP8(t, camera, corpus.DropSeqs(seqOf(9)+1, seqOf(19), seqOf(19)+1, seqOf(30)+2))
+	// A delta frame that loses only its first packet. Its next packet has no
+	// start bit, which the custom assembler answers with a key frame request.
+	// Without that request, the next frame's picture ID gap asks for one a
+	// frame later.
+	firstLoss := fenceVP8(t, camera, corpus.DropSeqs(seqOf(45)))
 	reorder := fenceVP8(t, camera, corpus.Reorder(3, 0.08, rand.New(rand.NewPCG(1, 2))))
 	pause := fenceVP8(t, camera, corpus.Pause(1_000_000, 1_800_000))
 
@@ -132,6 +139,7 @@ func fenceCases(t *testing.T) []fenceCase {
 		{name: "vp8-builtin", video: clean},
 		{name: "vp8-custom-loss", custom: true, video: loss},
 		{name: "vp8-builtin-loss", video: loss},
+		{name: "vp8-custom-first-packet-loss", custom: true, video: firstLoss},
 		{name: "vp8-custom-reorder", custom: true, video: reorder},
 		{name: "vp8-builtin-reorder", video: reorder},
 		{name: "vp8-custom-skip", custom: true, video: clean, skipped: []uint16{seqOf(40) + 1}},

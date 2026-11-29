@@ -47,6 +47,13 @@
     "stats": "320e32779f0a0439091903e87bd78ac145a2ae564ae5e310398a98061656428b",
     "requestsUs": []
   },
+  "vp8-custom-first-packet-loss": {
+    "file": "c0cf61ee99b94f89adfe941677d32ffdc88907407ccb09b90e627597d75d0c44",
+    "stats": "4d3ede90045780ce91d52a3a07da8da20851f82923347370bb70fa206c99cd30",
+    "requestsUs": [
+      1506000
+    ]
+  },
   "vp8-custom-ivf": {
     "file": "3f5d768339d3bbd1bfa805e99231c3ad835a516f669487e1999b464859d9f5e4",
     "ivf": "14b296eeb8d67222e414e21eb68b328bf068fb60706d94f6f9f3d76ac7da9eef",
