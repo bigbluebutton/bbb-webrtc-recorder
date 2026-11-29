@@ -123,9 +123,7 @@ func TestSummarizeWebMVideoKeyAndDeltaFrames(t *testing.T) {
 	assert.Equal(t, 6, vt.Blocks)
 	assert.Equal(t, [2]int{320, 240}, [2]int{vt.Width, vt.Height})
 	assert.Equal(t, 2, vt.VP8Keyframes)
-	// The writer takes the keyframe flag from the frame's last packet, so
-	// only the single-packet key frame carries it.
-	assert.Equal(t, 1, vt.KeyBlocks)
+	assert.Equal(t, 2, vt.KeyBlocks)
 	assert.Equal(t, []int64{0, 40, 80, 120, 160, 200}, vt.PTS)
 	assert.Empty(t, vt.DuplicatePTS)
 	assert.True(t, vt.Monotonic)
@@ -219,7 +217,7 @@ func TestSummarizeWebMAudioAndVideo(t *testing.T) {
 	assert.Equal(t, uint64(1), vt.Number)
 	assert.Equal(t, 13, vt.Blocks)
 	assert.Equal(t, 1, vt.VP8Keyframes)
-	assert.Equal(t, 0, vt.KeyBlocks)
+	assert.Equal(t, 1, vt.KeyBlocks)
 	assert.Equal(t, int64(0), vt.FirstPTS)
 	assert.Equal(t, int64(480), vt.LastPTS)
 	assert.Equal(t, int64(40), vt.MaxGapMs)
@@ -284,6 +282,8 @@ func TestSummarizeWebMBackwardPTSAndClusters(t *testing.T) {
 	assert.Equal(t, int64(40000-60), vt.MaxGapMs)
 	assert.Equal(t, 2, vt.KeyBlocks)
 	assert.Equal(t, 2, vt.VP8Keyframes)
+	assert.Equal(t, []int{3, 5}, vt.VP8KeyFlagMismatches)
+	assert.EqualError(t, vt.CheckVP8KeyFlags(), "V_VP8 track 1: blocks [3 5] have a key flag that differs from their frame tag")
 	assert.Equal(t, int64(40000), vt.LastPTS)
 
 	err = vt.CheckMonotonic()

@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"os"
+	"time"
 
 	"github.com/at-wat/ebml-go/mkv"
 	"github.com/at-wat/ebml-go/mkvcore"
@@ -29,6 +30,17 @@ const (
 	audioTrackUID = 54321
 )
 
+// opusHead is the Opus identification header (RFC 7845, section 5.1),
+// which the Matroska mapping for A_OPUS requires as CodecPrivate. It holds
+// 2 channels as in the track entry, 48 kHz, mapping family 0 and no gain.
+// RTP does not carry the sender's pre-skip, so the pre-skip is 0 and the
+// file keeps every decoded sample.
+var opusHead = []byte{'O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0, 0, 0x80, 0xbb, 0, 0, 0, 0, 0}
+
+// opusSeekPreRoll is how much Opus a reader decodes before a seek point
+// for valid output, as the A_OPUS mapping recommends.
+const opusSeekPreRoll = 80 * time.Millisecond
+
 // trackConfig is one track of a recording, as it is known when the file
 // is created.
 type trackConfig struct {
@@ -50,6 +62,10 @@ func (t trackConfig) entry(number int) webm.TrackEntry {
 	} else {
 		e.Name, e.TrackUID, e.TrackType = "Audio", audioTrackUID, 2
 		e.Audio = &webm.Audio{SamplingFrequency: float64(t.codec.ClockRate), Channels: 2}
+		// The A_OPUS mapping requires CodecDelay, the pre-skip as a duration.
+		// It is 0 here, its default, which EBML lets a file leave out (RFC
+		// 8794, section 11.1.19). webm.TrackEntry cannot write a 0 anyway.
+		e.CodecPrivate, e.SeekPreRoll = opusHead, uint64(opusSeekPreRoll)
 	}
 
 	return e

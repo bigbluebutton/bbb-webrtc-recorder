@@ -26,8 +26,10 @@ go build -o bbb-webrtc-recorder -gcflags=all="-N -l" ./cmd/bbb-webrtc-recorder
 ```bash
 # Unit tests with -race, plus the vendored media-sdk jitter copy, which is its own
 # module (go.mod `replace`) that ./... skips. CI runs the same, so a race fails the job.
-# The H.264 decode test needs ffmpeg and ffprobe on PATH. It skips without them
-# unless FFMPEG_REQUIRED=1, which CI sets.
+# Recorder tests that call requireFFmpeg need ffmpeg and ffprobe on PATH.
+# They skip without them unless FFMPEG_REQUIRED=1, which CI sets. CI runs these
+# and the e2e suite on Ubuntu 24.04. Its ffmpeg, 6.1.1, is the one BBB 4.0 and
+# 4.1 run, and the install step fails unless ffmpeg is 6.1.
 make test
 
 # A single test

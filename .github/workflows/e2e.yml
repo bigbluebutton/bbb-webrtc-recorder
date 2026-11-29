@@ -76,7 +76,10 @@ jobs:
         (github.event.action != 'labeled' &&
          (needs.changes.outputs.recorder == 'true' ||
           contains(github.event.pull_request.labels.*.name, 'e2e'))))
-    runs-on: ${{ matrix.image || 'ubuntu-latest' }}
+    # Ubuntu 24.04, for BBB's ffmpeg (see test.yml). A move to another release
+    # changes this, test.yml's runs-on and both ffmpeg version checks together,
+    # and needs a Playwright that downloads Chromium for that release.
+    runs-on: ubuntu-24.04
     # Every run tests the plain recorder and a race-enabled one, whose log
     # fails the test on a race report. A third leg runs only the browser
     # scenarios (TestBrowser*), with the race-enabled recorder, so that the
@@ -87,11 +90,8 @@ jobs:
         race: ['0', '1']
         browser: ['0']
         include:
-          # Playwright downloads Chromium only for the Ubuntu releases it
-          # knows, so the browser leg's image moves with a Playwright bump.
           - race: '1'
             browser: '1'
-            image: ubuntu-24.04
     # The suite runs for minutes, plus two builds on a cold cache. This limit
     # and the ones below only stop a hung run; they are not a time budget.
     timeout-minutes: 30
@@ -113,6 +113,9 @@ jobs:
         run: |
           echo "E2E_ARTIFACTS=$RUNNER_TEMP/e2e-artifacts" >> "$GITHUB_ENV"
           echo "LIVEKIT_SERVER_BIN=$RUNNER_TEMP/livekit/livekit-server" >> "$GITHUB_ENV"
+          # The env context leaves out the runner's own variables, so the
+          # Playwright cache key reads ImageOS through this copy.
+          echo "IMAGE_OS=$ImageOS" >> "$GITHUB_ENV"
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -153,8 +156,13 @@ jobs:
       - name: Install ffmpeg
         run: |
           sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -hide_banner -version | sed -n 1p
+          version=$(ffmpeg -hide_banner -version | sed -n 1p)
+          echo "$version"
           ffprobe -hide_banner -version | sed -n 1p
+          case "$version" in
+            'ffmpeg version 6.1.'*) ;;
+            *) echo '::error::expected ffmpeg 6.1, the version BBB runs'; exit 1 ;;
+          esac
 
       - name: Set up Node
         if: matrix.browser == '1'
@@ -165,13 +173,13 @@ jobs:
           cache-dependency-path: tests/e2e/browser/package-lock.json
 
       # Playwright's Chromium is pinned by the playwright version in the
-      # lockfile, and built for the runner's image.
+      # lockfile, and built for the runner's image (IMAGE_OS, set above).
       - name: Cache Playwright's Chromium
         if: matrix.browser == '1'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ matrix.image }}-${{ hashFiles('tests/e2e/browser/package-lock.json') }}
+          key: playwright-${{ env.IMAGE_OS }}-${{ hashFiles('tests/e2e/browser/package-lock.json') }}
 
       # The system libraries Chromium needs are installed every run; the
       # cache holds only the browser.

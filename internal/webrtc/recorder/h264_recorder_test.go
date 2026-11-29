@@ -82,10 +82,9 @@ func avccOf(nals [][]byte) string {
 	return string(wantUnit(0, 0, 0, nals).data)
 }
 
-// ffmpegDecode decodes file with ffmpeg and returns the errors ffmpeg
-// printed and the frames it decoded. It skips t on a host without ffmpeg,
-// or fails it with FFMPEG_REQUIRED=1, as CI sets.
-func ffmpegDecode(t *testing.T, file string) (errs string, frames int) {
+// requireFFmpeg skips t on a host without ffmpeg and ffprobe, or fails it
+// with FFMPEG_REQUIRED=1, as CI sets.
+func requireFFmpeg(t *testing.T) {
 	t.Helper()
 
 	for _, bin := range []string{"ffmpeg", "ffprobe"} {
@@ -96,6 +95,13 @@ func ffmpegDecode(t *testing.T, file string) (errs string, frames int) {
 			t.Skipf("no %s on PATH", bin)
 		}
 	}
+}
+
+// ffmpegDecode decodes file with ffmpeg and returns the errors ffmpeg
+// printed and the frames it decoded.
+func ffmpegDecode(t *testing.T, file string) (errs string, frames int) {
+	t.Helper()
+	requireFFmpeg(t)
 
 	// -xerror and -err_detect explode make ffmpeg fail on a frame it would
 	// conceal, such as one that misses a slice.

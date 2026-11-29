@@ -47,7 +47,7 @@ func assertTraceEnded(t *testing.T, name string, out *Output) {
 // ReadOutput reads rec's file with the oracle and the trace the capture
 // wrote next to it for trackID, failing t if either is missing or invalid,
 // and saves a summary next to them. The file's DocType must match its
-// extension.
+// extension, and a VP8 track must pass oracle.CheckVP8KeyFlags.
 func ReadOutput(t *testing.T, rec *Recording, trackID string) *Output {
 	t.Helper()
 
@@ -62,6 +62,7 @@ func ReadOutput(t *testing.T, rec *Recording, trackID string) *Output {
 	for _, tr := range sum.Tracks {
 		o.WebM = tr
 	}
+	assertVP8KeyFlags(t, sum, o.FilePath)
 
 	o.Trace, err = corpus.ReadFile(o.TracePath)
 	require.NoError(t, err, "trace capture")
@@ -97,6 +98,16 @@ func ReadOutput(t *testing.T, rec *Recording, trackID string) *Output {
 	o.writeSummary(t)
 
 	return o
+}
+
+// assertVP8KeyFlags checks the VP8 track of sum, read from path, if it has
+// one.
+func assertVP8KeyFlags(t *testing.T, sum *oracle.Summary, path string) {
+	t.Helper()
+
+	if tr := sum.Track(oracle.CodecVP8); tr != nil {
+		assert.NoError(t, tr.CheckVP8KeyFlags(), path)
+	}
 }
 
 // TracePath is where the trace capture writes trackID's trace for the

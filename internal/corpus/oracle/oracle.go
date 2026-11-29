@@ -37,6 +37,9 @@ type Track struct {
 	// VP8Keyframes counts frames whose VP8 frame tag marks a key frame
 	// (byte 0, bit 0 clear). It stays 0 for other codecs.
 	VP8Keyframes int
+	// VP8KeyFlagMismatches lists the index of each VP8 block that fails
+	// CheckVP8KeyFlags. It stays nil for other codecs.
+	VP8KeyFlagMismatches []int
 	// H264Keyframes counts H.264 blocks that hold an IDR slice. It stays 0
 	// for other codecs.
 	H264Keyframes int
@@ -80,6 +83,18 @@ func (t *Track) CheckNoDuplicatePTS() error {
 	}
 
 	return fmt.Errorf("%s track %d: %d duplicate PTS: %v", t.Codec, t.Number, len(t.DuplicatePTS), t.DuplicatePTS)
+}
+
+// CheckVP8KeyFlags returns an error naming the VP8 blocks whose key flag
+// differs from their frame tag, if any. Readers seek to the blocks with the
+// flag, so a key frame without it cannot be seeked to.
+func (t *Track) CheckVP8KeyFlags() error {
+	if len(t.VP8KeyFlagMismatches) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("%s track %d: blocks %v have a key flag that differs from their frame tag",
+		t.Codec, t.Number, t.VP8KeyFlagMismatches)
 }
 
 // CheckMonotonic returns an error naming the first backward PTS step, if any.
@@ -205,6 +220,9 @@ func SummarizeWebM(path string) (*Summary, error) {
 			key := len(fr.Data) > 0 && fr.Data[0]&0x01 == 0
 			if key {
 				t.VP8Keyframes++
+			}
+			if fr.Key != key {
+				t.VP8KeyFlagMismatches = append(t.VP8KeyFlagMismatches, t.Blocks-1)
 			}
 
 			tag, ok := corpus.TaggedFrame(fr.Data)
