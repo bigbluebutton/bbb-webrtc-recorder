@@ -374,7 +374,7 @@ livekit-client's reconnect events, to show which timer fired.
 
 ## CI
 
-`.github/workflows/e2e.yml` runs on `ubuntu-latest`:
+`.github/workflows/e2e.yml` runs:
 - nightly;
 - on demand (`workflow_dispatch`);
 - on pull requests that touch the recorder (`internal/`, `cmd/`,
@@ -392,7 +392,9 @@ request, labelled or not, and on every other trigger, since the per-push
 test workflow builds without the tag. The per-push golangci-lint job lints the
 suite with it.
 
-The e2e job sets up Go from `go.mod` and downloads `livekit-server` 1.13.7 from
+The e2e job runs on `ubuntu-24.04`, and fails unless its ffmpeg is 6.1, the one
+BBB 4.0 and 4.1 run. It sets up Go from `go.mod` and downloads `livekit-server`
+1.13.7 from
 the official GitHub release, checking it against a pinned sha256. The tarball
 is cached under that version and checksum, and checked again on a cache hit.
 It installs `redis-server` and `ffmpeg` from apt, stops Redis's system
@@ -421,9 +423,8 @@ A third leg, `Run E2E Tests (browser)`, runs only the browser scenarios
 (`-run '^TestBrowser'`), against the race-built recorder, with
 `E2E_BROWSER=1` and `E2E_BROWSER_REQUIRED=1`, so a broken setup fails it
 instead of skipping. It installs Node 26, the runner's packages and
-Playwright's Chromium with its system libraries. It
-runs on `ubuntu-24.04`; the matrix in `e2e.yml` says why. The other two legs
-skip the browser scenarios.
+Playwright's Chromium with its system libraries. The other two legs skip the
+browser scenarios.
 
 On the browser leg, step 1 runs `TestBrowserNetemControl`, and the browser
 netem scenario skips there. Step 2 runs that scenario instead, with

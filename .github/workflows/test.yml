@@ -13,7 +13,9 @@ on:
 jobs:
   test:
     name: Run Go Tests
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04's ffmpeg is 6.1.1, the one BBB 4.0 and 4.1 run. The ffmpeg
+    # version decides what the ffmpeg tests see, so e2e.yml pins it too.
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,8 +39,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -hide_banner -version | sed -n 1p
+          version=$(ffmpeg -hide_banner -version | sed -n 1p)
+          echo "$version"
           ffprobe -hide_banner -version | sed -n 1p
+          case "$version" in
+            'ffmpeg version 6.1.'*) ;;
+            *) echo '::error::expected ffmpeg 6.1, the version BBB runs'; exit 1 ;;
+          esac
 
       - name: Run the media-sdk copy's tests
         working-directory: third_party/media-sdk
