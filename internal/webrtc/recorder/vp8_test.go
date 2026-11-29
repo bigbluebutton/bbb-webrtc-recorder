@@ -4,8 +4,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/pion/rtp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // VP8 payloads that are only a payload descriptor, with and without the
@@ -35,6 +38,34 @@ func TestWebmRecorderDescriptorOnlyVideoPackets(t *testing.T) {
 		}, "custom sampler %v", custom)
 
 		rec.Close()
+	}
+}
+
+// A key frame of several packets takes its block key flag and its
+// KeyframeCount from its first packet.
+func TestWebmRecorderFlagsKeyFramesThatSpanPackets(t *testing.T) {
+	tr, err := corpus.GenerateVP8(corpus.VP8Options{FPS: 30, Frames: 90, KeyInterval: 30, KeyPackets: 3})
+	require.NoError(t, err)
+
+	for _, custom := range []bool{true, false} {
+		file := filepath.Join(t.TempDir(), "video.webm")
+		rec := NewWebmRecorder(file, 0o600, 256, 32, custom, false)
+		rec.SetHasVideo(true)
+
+		for _, r := range tr.Records {
+			if p := r.Packet(); p != nil {
+				rec.PushVideo(p)
+			}
+		}
+		rec.Close()
+
+		s, err := oracle.SummarizeWebM(file)
+		require.NoError(t, err)
+		video := s.Track("V_VP8")
+		require.NotNil(t, video)
+		assert.Equal(t, 3, video.VP8Keyframes, "custom sampler %v", custom)
+		assert.NoError(t, video.CheckVP8KeyFlags(), "custom sampler %v", custom)
+		assert.Equal(t, 3, rec.GetStats().Video.KeyframeCount, "custom sampler %v", custom)
 	}
 }
 

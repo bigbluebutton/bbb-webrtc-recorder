@@ -44,11 +44,13 @@ func readBlocks(t *testing.T, path string) []oracle.Block {
 }
 
 // readTaggedBlocks is readBlocks for tagged frames; the oracle reads H.264 tags.
+// A VP8 track must pass oracle.CheckVP8KeyFlags.
 func readTaggedBlocks(t *testing.T, path string) []taggedBlock {
 	t.Helper()
 
 	sum, err := oracle.SummarizeWebM(path)
 	require.NoError(t, err)
+	assertVP8KeyFlags(t, sum, path)
 	h264 := sum.Track(oracle.CodecH264)
 
 	var blocks []taggedBlock

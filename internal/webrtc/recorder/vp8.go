@@ -490,6 +490,10 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 		return
 	}
 
+	// Only a key frame's first packet passes isVP8KeyFrameStart, so the
+	// frame is a key frame when its first packet was.
+	keyFrame := r.currentFrameInfo != nil && r.currentFrameInfo.isKeyFrame
+
 	if p.Marker {
 		r.vp8Tracker.partitionsComplete++
 
@@ -511,7 +515,7 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 				r.vp8Tracker.currentPartitionSize)
 
 		// Track frame stats when frame is complete, regardless of whether it's written
-		r.trackFrameStats(r.stats.Video, len(r.currentFrame), isKeyFrame, time.Since(r.frameStartTime))
+		r.trackFrameStats(r.stats.Video, len(r.currentFrame), keyFrame, time.Since(r.frameStartTime))
 	}
 
 	if valid, reason := validateVP8Frame(r.currentFrame, r.currentFrameInfo); !valid {
@@ -554,7 +558,7 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 	frameSize := len(r.currentFrame)
 	log.WithField("session", r.ctx.Value("session")).
 		Tracef("Assembled complete VP8 frame: keyframe=%v, size=%d",
-			isKeyFrame, frameSize)
+			keyFrame, frameSize)
 
 	duration := time.Duration((float64(p.Timestamp-r.packetTimestamp)/float64(vp8SampleRate))*secondToNanoseconds) * time.Nanosecond
 	newVideoTs := r.videoTimestamp + duration
@@ -593,15 +597,18 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 		r.packetTimestamp = p.Timestamp
 		r.pts = newPts
 
+		// isKeyFrame tests this packet, the frame's last. So a key frame of
+		// several packets keeps the lastKeyFrameTime of its first packet,
+		// set above. keyframeDue compares request times with it.
 		if isKeyFrame {
 			r.lastKeyFrameTime = time.Now()
 		}
 
 		log.WithField("session", r.ctx.Value("session")).
 			Tracef("Writing frame to WebM: pts=%d, isKey=%v, size=%d",
-				newPts, isKeyFrame, frameSize)
+				newPts, keyFrame, frameSize)
 
-		if _, err := r.videoWriter.Write(isKeyFrame, newPts, r.currentFrame); err != nil {
+		if _, err := r.videoWriter.Write(keyFrame, newPts, r.currentFrame); err != nil {
 			log.WithField("session", r.ctx.Value("session")).
 				Errorf("Error writing video frame: %v", err)
 			r.hasKeyFrame = false
@@ -625,7 +632,7 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 				Tracef("Written VP8 frame to WebM: size=%d, pts=%d, seq=[%d-%d], ts=%d, picID=%d, keyframe=%v, pkts=%d, stime=%d",
 					len(r.currentFrame),
 					newPts,
-					sSeq, eSeq, timestamp, pictureID, isKeyFrame, pktCount, stime,
+					sSeq, eSeq, timestamp, pictureID, keyFrame, pktCount, stime,
 				)
 		}
 

@@ -106,7 +106,10 @@ of the in-process replay corpus
    H.264 for the track, even as a backup codec, else `.webm`.
 4. **Read what came out.** `ReadOutput(t, rec, trackID)` reads the recording
    through `internal/corpus/oracle`, checks that its DocType matches its
-   extension, and summarises the recorder's trace (see `Output`).
+   extension, and summarises the recorder's trace (see `Output`). It also
+   fails a VP8 track that does not pass `oracle.CheckVP8KeyFlags`. A scenario
+   that reads a file through the oracle directly, not through `ReadOutput`,
+   calls `assertVP8KeyFlags`.
    `ScrapeMetrics` and `Delta` give the metrics, and `SentBetween` what the
    publisher sent.
 5. **Assert bounds derived from the mechanism,** not tuned to a run. Name

@@ -96,6 +96,7 @@ func TestStartResponseNamesTheCodec(t *testing.T) {
 		sum, err := oracle.SummarizeWebM(rec.Path)
 		if assert.NoError(t, err, "%s: the file the response names", tr.name) {
 			assert.NotNil(t, sum.Track(tr.codec), "%s: a %s track", tr.name, tr.codec)
+			assertVP8KeyFlags(t, sum, rec.Path)
 		}
 	}
 }

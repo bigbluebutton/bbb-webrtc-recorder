@@ -295,8 +295,9 @@ func videoPlaceViolations(r replayResult) []string {
 
 // fileViolations checks what every replayed file must hold. The writer's
 // count and the file must agree, or a frame the writer counts can go missing
-// from the recording unseen. An H.264 track must pass oracle.CheckH264 and
-// oracle.CheckH264Blocks, in a Matroska file, since WebM cannot hold H.264.
+// from the recording unseen. A VP8 track must pass oracle.CheckVP8KeyFlags. An
+// H.264 track must pass oracle.CheckH264 and oracle.CheckH264Blocks, in a
+// Matroska file, since WebM cannot hold H.264.
 func fileViolations(r replayResult, traces []*corpus.Trace) []string {
 	if r.webm == nil {
 		return nil
@@ -324,6 +325,11 @@ func fileViolations(r replayResult, traces []*corpus.Trace) []string {
 		}
 	}
 
+	if tr := r.webm.Track(oracle.CodecVP8); tr != nil {
+		if err := tr.CheckVP8KeyFlags(); err != nil {
+			v = append(v, err.Error())
+		}
+	}
 	if tr := r.webm.Track(oracle.CodecH264); tr != nil {
 		if err := tr.CheckH264(); err != nil {
 			v = append(v, err.Error())
