@@ -292,5 +292,5 @@ func TestCaptureMetricsLabelARedMicrophoneAudioRed(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"audio/red"}, slices.Collect(maps.Keys(mimes)))
-	assert.Len(t, mimes["audio/red"], 11, "every series but the media clock's rate and lag, and the VP8 picture IDs")
+	assert.Len(t, mimes["audio/red"], 6, "every audio series but the media clock's rate and lag")
 }

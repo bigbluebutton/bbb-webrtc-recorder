@@ -195,6 +195,49 @@ func TestUpdateCaptureMetricsAddsVP8PictureIDsForVP8Only(t *testing.T) {
 	assert.NotContains(t, captureSeries(t, registry, mic.Source), name)
 }
 
+func TestUpdateCaptureMetricsWritesEachSeriesForItsTrackKind(t *testing.T) {
+	registry := useFreshRegistry(t)
+	RegisterMetrics()
+
+	track := func(source, kind, mime string) *TrackStats {
+		return &TrackStats{Source: source, TrackKind: kind, MimeType: mime, PubMimeType: mime,
+			Adapter: &AdapterTrackStats{}, Buffer: &BufferStatsWrapper{PacketsPushed: 100},
+			RecorderTrackStats: &types.RecorderTrackStats{BaseTrackStats: types.BaseTrackStats{
+				AvgSampleDurationMs: 20, WrittenSamples: 50, RTPDiscontInfo: types.DiscontinuityInfo{Count: 3},
+			}}}
+	}
+	camera := track("kinds-camera", "video", "video/VP8")
+	mic := track("kinds-mic", "audio", "audio/opus")
+	beforeCamera := captureSeries(t, registry, camera.Source)
+	beforeMic := captureSeries(t, registry, mic.Source)
+
+	UpdateCaptureMetrics(&CaptureStats{Tracks: map[string]*TrackStats{"CAMERA": camera, "MICROPHONE": mic}})
+
+	added := func(before, after map[string]float64) map[string]float64 {
+		for key, value := range after {
+			after[key] = value - before[key]
+		}
+		return after
+	}
+	assert.Equal(t, map[string]float64{
+		"recorder_pli_requests_total":                        0,
+		"recorder_packet_loss_buffer_percentage{kind=video}": 1,
+		"recorder_sample_duration_ms{kind=video}":            1,
+		"recorder_frame_size_bytes{kind=video}":              1,
+		"recorder_rtp_discontinuities_total{kind=video}":     3,
+		"recorder_vp8_picture_id_discontinuities_total":      0,
+		"recorder_keyframes_total":                           0,
+		"recorder_corrupted_frames_total":                    0,
+		"recorder_written_samples_total{kind=video}":         50,
+	}, added(beforeCamera, captureSeries(t, registry, camera.Source)))
+	assert.Equal(t, map[string]float64{
+		"recorder_packet_loss_buffer_percentage{kind=audio}": 1,
+		"recorder_sample_duration_ms{kind=audio}":            1,
+		"recorder_rtp_discontinuities_total{kind=audio}":     3,
+		"recorder_written_samples_total{kind=audio}":         50,
+	}, added(beforeMic, captureSeries(t, registry, mic.Source)))
+}
+
 func TestOnServerResponseCountsTheMediaStart(t *testing.T) {
 	count := func(method string) float64 {
 		var m dto.Metric

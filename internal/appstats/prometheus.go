@@ -527,86 +527,37 @@ func UpdateCaptureMetrics(stats *CaptureStats) {
 			updateMediaClockMetrics(trackStats)
 		}
 
-		if trackStats.Adapter != nil {
-			PLIRequests.With(prometheus.Labels{
-				"source": trackStats.Source,
-				"mime":   trackStats.PubMimeType,
-			}).Add(float64(trackStats.Adapter.PLIRequests))
+		video := trackStats.TrackKind == "video"
+		labels := prometheus.Labels{"source": trackStats.Source, "kind": trackStats.TrackKind, "mime": trackStats.PubMimeType}
+		// The metrics without a kind label are video only.
+		videoLabels := prometheus.Labels{"source": trackStats.Source, "mime": trackStats.PubMimeType}
+
+		if trackStats.Adapter != nil && video {
+			PLIRequests.With(videoLabels).Add(float64(trackStats.Adapter.PLIRequests))
 		}
 
 		if trackStats.Buffer != nil {
 			if trackStats.Buffer.PacketsPushed > 0 {
 				packetLoss := float64(trackStats.Buffer.PacketsDropped) / float64(trackStats.Buffer.PacketsPushed) * 100
-				PacketLossBuffer.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"kind":   trackStats.TrackKind,
-					"mime":   trackStats.PubMimeType,
-				}).Observe(packetLoss)
+				PacketLossBuffer.With(labels).Observe(packetLoss)
 			}
 
-			if trackStats.RecorderTrackStats != nil {
-				SampleDuration.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"kind":   trackStats.TrackKind,
-					"mime":   trackStats.PubMimeType,
-				}).Observe(float64(trackStats.RecorderTrackStats.AvgSampleDurationMs))
+			if rec := trackStats.RecorderTrackStats; rec != nil {
+				SampleDuration.With(labels).Observe(float64(rec.AvgSampleDurationMs))
+				RTPDiscontinuities.With(labels).Add(float64(rec.RTPDiscontInfo.Count))
+				WrittenSamples.With(labels).Add(float64(rec.WrittenSamples))
 
-				FrameSize.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"kind":   trackStats.TrackKind,
-					"mime":   trackStats.PubMimeType,
-				}).Observe(float64(trackStats.RecorderTrackStats.AvgFrameSizeBytes))
+				if video {
+					FrameSize.With(labels).Observe(float64(rec.AvgFrameSizeBytes))
+					KeyframeCount.With(videoLabels).Add(float64(rec.KeyframeCount))
+					CorruptedFrames.With(videoLabels).Add(float64(rec.CorruptedFrames))
 
-				RTPDiscontinuities.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"kind":   trackStats.TrackKind,
-					"mime":   trackStats.PubMimeType,
-				}).Add(float64(trackStats.RecorderTrackStats.RTPDiscontInfo.Count))
-
-				// MimeType is the codec the recorder writes, which for a
-				// camera sent in its backup codec differs from the label.
-				if strings.EqualFold(trackStats.MimeType, "video/VP8") {
-					VP8PictureIDDiscontinuities.With(prometheus.Labels{
-						"source": trackStats.Source,
-						"mime":   trackStats.PubMimeType,
-					}).Add(float64(trackStats.RecorderTrackStats.VP8PicIDDiscontInfo.Count))
+					// MimeType is the codec the recorder writes, which for a
+					// camera sent in its backup codec differs from the label.
+					if strings.EqualFold(trackStats.MimeType, "video/VP8") {
+						VP8PictureIDDiscontinuities.With(videoLabels).Add(float64(rec.VP8PicIDDiscontInfo.Count))
+					}
 				}
-
-				KeyframeCount.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"mime":   trackStats.PubMimeType,
-				}).Add(float64(trackStats.RecorderTrackStats.KeyframeCount))
-
-				CorruptedFrames.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"mime":   trackStats.PubMimeType,
-				}).Add(float64(trackStats.RecorderTrackStats.CorruptedFrames))
-
-				WrittenSamples.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"kind":   "video",
-					"mime":   trackStats.PubMimeType,
-				}).Add(float64(trackStats.RecorderTrackStats.WrittenSamples))
-			}
-
-			if trackStats.RecorderTrackStats != nil {
-				SampleDuration.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"kind":   "audio",
-					"mime":   trackStats.PubMimeType,
-				}).Observe(float64(trackStats.RecorderTrackStats.AvgSampleDurationMs))
-
-				RTPDiscontinuities.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"kind":   "audio",
-					"mime":   trackStats.PubMimeType,
-				}).Add(float64(trackStats.RecorderTrackStats.RTPDiscontInfo.Count))
-
-				WrittenSamples.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"kind":   "audio",
-					"mime":   trackStats.PubMimeType,
-				}).Add(float64(trackStats.RecorderTrackStats.WrittenSamples))
 			}
 		}
 	}
