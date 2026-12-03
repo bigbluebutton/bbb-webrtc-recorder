@@ -578,6 +578,16 @@ func TestH264AccessUnitsReportsMalformedInputAfterACut(t *testing.T) {
 	assert.Equal(t, []h264AccessUnit{{lost: true}}, units)
 }
 
+func TestH264AccessUnitsReportsMalformedInputAfterAGap(t *testing.T) {
+	s := (&h264TestSample{seq: 10}).add(1000, testAU(t, 2)[:2]...).unmark().skip(1)
+	s.add(1001, []byte{0x19, 0x9a})
+
+	units, err := h264AccessUnits(s.packets)
+	assert.ErrorContains(t, err, "type 25")
+	assert.NotErrorIs(t, err, errSequenceGap)
+	assert.Equal(t, []h264AccessUnit{{lost: true}}, units)
+}
+
 func TestH264AccessUnitsSequenceGap(t *testing.T) {
 	au0, au1, au2 := testAU(t, 0), testAU(t, 1), testAU(t, 2)
 

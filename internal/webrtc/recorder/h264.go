@@ -59,7 +59,7 @@ type h264AccessUnit struct {
 // sequence order, at RTP timestamp changes and depacketizes each part. A
 // malformed unit, a cut unit or a sequence gap leaves a lost unit in its
 // place, and the units after it are still returned. The error describes the
-// first loss that is not a cut, or else the first cut.
+// first loss that is not routine, or else the first routine one.
 //
 // The jitter buffer starts a sample at any NAL unit start. At a simulcast
 // layer switch, LiveKit cuts the old layer's frame, and the new layer's key
@@ -76,8 +76,9 @@ func h264AccessUnits(packets []*rtp.Packet) ([]h264AccessUnit, error) {
 		skipTS   uint32
 	)
 	lose := func(err error) {
-		// Malformed input wins over a cut, which is only logged at Debug.
-		if firstErr == nil || errors.Is(firstErr, errCutFrame) && !errors.Is(err, errCutFrame) {
+		// Malformed input wins over a routine loss, which is only logged at
+		// Debug.
+		if firstErr == nil || routineFrameError(firstErr) && !routineFrameError(err) {
 			firstErr = err
 		}
 		if n := len(units); n == 0 || !units[n-1].lost {
@@ -103,7 +104,7 @@ func h264AccessUnits(packets []*rtp.Packet) ([]h264AccessUnit, error) {
 		// 1.13.5-1.13.9 send padding with a payload, which does not end the
 		// sample, so the padding shows here as a sequence gap.
 		if i > 0 && p.SequenceNumber != packets[i-1].SequenceNumber+1 {
-			gap := fmt.Errorf("H.264 sequence gap: %d follows %d", p.SequenceNumber, packets[i-1].SequenceNumber)
+			gap := fmt.Errorf("H.264 %w: %d follows %d", errSequenceGap, p.SequenceNumber, packets[i-1].SequenceNumber)
 			// A unit that got its marker, followed by another timestamp, is
 			// whole: the lost packets came after it. Any other open unit may
 			// be missing some.

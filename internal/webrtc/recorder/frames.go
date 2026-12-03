@@ -63,10 +63,15 @@ var (
 // downtrack.
 var errCutFrame = errors.New("cut short")
 
+// errSequenceGap is a hole in a sample's sequence numbers. It is routine:
+// the jitter buffer releases only consecutive packets, so a hole in a
+// sample is padding it left out.
+var errSequenceGap = errors.New("sequence gap")
+
 // routineFrameError reports whether err is a loss LiveKit causes in normal
 // operation, which PushVideoSample logs at Debug.
 func routineFrameError(err error) bool {
-	return errors.Is(err, errUnusableKeyFrame) || errors.Is(err, errCutFrame)
+	return errors.Is(err, errUnusableKeyFrame) || errors.Is(err, errCutFrame) || errors.Is(err, errSequenceGap)
 }
 
 // refusedKeyFrame returns the kind of refused frame err wraps, or nil.

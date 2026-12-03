@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -605,4 +606,63 @@ func TestReaderStartedAfterCloseIsNotWaitedFor(t *testing.T) {
 		time.Sleep(time.Minute) // let both readers end inside the bubble
 		synctest.Wait()
 	})
+}
+
+// cutAtAPause returns reads as LiveKit sends them when it pauses a downtrack
+// without RTX inside frame 20, after that frame's first packet. Padding with
+// a payload of n bytes follows at frame 20's timestamp, then frame 30 on,
+// with no sequence gap. reads holds 45 frames, with a key frame at 30.
+func cutAtAPause(t *testing.T, reads []trackRead, n int) []trackRead {
+	t.Helper()
+
+	var frames [][]trackRead
+	for _, r := range reads {
+		k := len(frames)
+		switch {
+		case r.pkt == nil:
+		case k == 0 || r.pkt.Timestamp != frames[k-1][0].pkt.Timestamp:
+			frames = append(frames, []trackRead{r})
+		default:
+			frames[k-1] = append(frames[k-1], r)
+		}
+	}
+	require.Len(t, frames, 45)
+	require.Greater(t, len(frames[20]), 1, "frame 20 is cut after its first packet")
+
+	cut := frames[20][0]
+	cut.pkt.Marker = false
+	pad := &rtp.Packet{Header: cut.pkt.Header, Payload: make([]byte, n)}
+	pad.Padding = true
+	pad.PaddingSize = byte(n)
+	pad.SequenceNumber++
+	out := slices.Concat(slices.Concat(frames[:20]...), []trackRead{cut, {at: cut.at, pkt: pad}})
+	seq := pad.SequenceNumber
+	for _, r := range slices.Concat(frames[30:]...) {
+		seq++
+		r.pkt.SequenceNumber = seq
+		out = append(out, r)
+	}
+
+	return out
+}
+
+// discardsLogged runs f with debug logging on, and returns each message it
+// logs that starts with "Discarding", prefixed with its level.
+func discardsLogged(f func()) []string {
+	std := log.StandardLogger()
+	defer std.ReplaceHooks(std.ReplaceHooks(make(log.LevelHooks)))
+	defer std.SetLevel(std.GetLevel())
+	std.SetLevel(log.DebugLevel)
+	hook := logtest.NewLocal(std)
+
+	f()
+
+	var discards []string
+	for _, e := range hook.AllEntries() {
+		if strings.HasPrefix(e.Message, "Discarding") {
+			discards = append(discards, e.Level.String()+": "+e.Message)
+		}
+	}
+
+	return discards
 }
