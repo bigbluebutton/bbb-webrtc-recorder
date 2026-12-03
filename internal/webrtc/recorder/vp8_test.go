@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
@@ -172,6 +173,80 @@ func TestWebmRecorderCountsNoUnreadableVP8PacketWhileWaitingForAKeyFrame(t *test
 
 			stats := rec.GetStats().Video
 			assert.Equal(t, tt.written, stats.WrittenSamples)
+			assert.Equal(t, tt.discarded, stats.DiscardedFrames)
+			if tt.warned == "" {
+				assert.Empty(t, warned)
+			} else {
+				require.Len(t, warned, 1)
+				assert.True(t, strings.HasPrefix(warned[0], tt.warned), warned[0])
+			}
+		})
+	}
+}
+
+// At a simulcast layer switch, LiveKit cuts a frame: the new layer's key frame
+// starts right after the cut frame's last packet. At a pause without RTX,
+// padding comes between them. A frame cut after a lost packet is a loss,
+// which the recorder does not count. A packet the assembler cannot read makes
+// its frame malformed.
+func TestWebmRecorderCountsACutVP8FrameAsRoutine(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// gap is how many sequence numbers are missing before the key frame.
+		gap uint16
+		// samples pushes each sample with PushVideoSample, else each packet
+		// with PushVideoAt. follows is the Follows of the key frame's sample.
+		// malformed adds a packet the assembler cannot read to the cut frame.
+		samples, follows, malformed bool
+
+		warned    string
+		discarded map[string]int
+	}{
+		{name: "cut", samples: true, follows: true, discarded: map[string]int{"routine": 1}},
+		{name: "cut, pushed one packet at a time", discarded: map[string]int{"routine": 1}},
+		{name: "cut at a pause", gap: 1, samples: true, follows: true, discarded: map[string]int{"routine": 1}},
+		{name: "cut after a lost packet", gap: 1, samples: true, warned: "Discarding incomplete VP8 frame"},
+		{name: "cut after a lost packet, pushed one packet at a time", gap: 1, warned: "Discarding incomplete VP8 frame"},
+		{name: "packet the assembler cannot read", samples: true, follows: true, malformed: true,
+			warned: "Discarding malformed VP8 frame", discarded: map[string]int{"malformed": 1}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := NewWebmRecorder(filepath.Join(t.TempDir(), "video.webm"), 0o600, 256, 32, true, false)
+			rec.SetHasVideo(true)
+
+			seq := uint16(1)
+			packet := func(ts uint32, marker bool, payload []byte) ArrivedPacket {
+				defer func() { seq++ }()
+
+				return ArrivedPacket{Packet: &rtp.Packet{
+					Header:  rtp.Header{SequenceNumber: seq, Timestamp: ts, Marker: marker},
+					Payload: payload,
+				}, At: time.Now()}
+			}
+			first := VideoSample{Packets: []ArrivedPacket{packet(0, true, corpus.VP8Payload(1, true, true, 640, 480))}}
+			cut := VideoSample{Packets: []ArrivedPacket{packet(3000, false, corpus.VP8Payload(2, true, false, 0, 0))}, Follows: true}
+			if tt.malformed {
+				cut.Packets = append(cut.Packets, packet(3000, false, unreadableVP8))
+			}
+			seq += tt.gap
+			key := VideoSample{Packets: []ArrivedPacket{packet(6000, true, corpus.VP8Payload(3, true, true, 640, 480))}, Follows: tt.follows}
+
+			warned := warnings(func() {
+				for _, s := range []VideoSample{first, cut, key} {
+					if tt.samples {
+						rec.PushVideoSample(s)
+
+						continue
+					}
+					for _, p := range s.Packets {
+						rec.PushVideoAt(p.Packet, p.At)
+					}
+				}
+			})
+			rec.Close()
+
+			stats := rec.GetStats().Video
+			assert.Equal(t, 2, stats.WrittenSamples, "both key frames")
 			assert.Equal(t, tt.discarded, stats.DiscardedFrames)
 			if tt.warned == "" {
 				assert.Empty(t, warned)

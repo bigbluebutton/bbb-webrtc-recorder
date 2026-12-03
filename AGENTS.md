@@ -76,7 +76,7 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 4. **WebRTC Adapters** - Two paths:
    - **Mediasoup** (`internal/webrtc/webrtc.go`) - Direct pion/webrtc peer connection with SDP offer/answer, NACK handling, and PLI requests
    - **LiveKit** (`internal/webrtc/livekit/livekit.go`) - Connects to LiveKit room via server-sdk-go, subscribes to specific tracks by ID (track mute/unmute is only logged)
-5. **Recorder** (`internal/webrtc/recorder/`) - `Recorder` interface with `WebmRecorder` implementation, writing WebM or Matroska with ebml-go. VP8 and Opus arrive per RTP packet (`PushVideoAt`/`PushAudioAt`), H.264 per jitter-buffer sample (`PushVideoSample`)
+5. **Recorder** (`internal/webrtc/recorder/`) - `Recorder` interface with `WebmRecorder` implementation, writing WebM or Matroska with ebml-go. Opus and mediasoup's VP8 arrive per RTP packet (`PushAudioAt`/`PushVideoAt`). LiveKit video arrives per jitter-buffer sample (`PushVideoSample`), which VP8 takes one packet at a time
 
 ### Key Components
 

@@ -69,8 +69,8 @@ var (
 	registry = []*Codec{CodecVP8, CodecOpus, CodecH264}
 )
 
-// TakesSamples reports whether the codec's video goes to PushVideoSample,
-// whole jitter-buffer samples, instead of one packet at a time.
+// TakesSamples reports whether the codec splits a jitter-buffer sample into
+// frames itself, instead of taking its packets one at a time.
 func (c *Codec) TakesSamples() bool {
 	return c.frames != nil
 }

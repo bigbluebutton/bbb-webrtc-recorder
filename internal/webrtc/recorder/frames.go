@@ -207,8 +207,10 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	if r.videoCodec.frames == nil {
 		r.m.Unlock()
 
-		for _, p := range s.Packets {
-			r.PushVideoAt(p.Packet, p.At)
+		// The jitter buffer leaves padding out of a sample. So only padding
+		// comes between its packets, and before the first when s.Follows.
+		for i, p := range s.Packets {
+			r.pushVideoAt(p.Packet, p.At, i > 0 || s.Follows)
 		}
 
 		return

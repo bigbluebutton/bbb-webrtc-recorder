@@ -215,7 +215,7 @@ func GetVP8KFDimension(packet *rtp.Packet) (int, int) {
 	return width, height
 }
 
-func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
+func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time, afterPadding bool) {
 	if !r.hasVideo {
 		return
 	}
@@ -321,11 +321,26 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 					len(r.currentFrameInfo.packets))
 			}
 
-			log.WithField("session", r.ctx.Value("session")).
-				Warnf("Discarding incomplete VP8 frame: packets=%v, size=%d, elapsed=%v, new_seq=%d",
-					logMsgPkts,
-					len(r.currentFrame),
-					time.Since(r.frameStartTime), p.SequenceNumber)
+			// The frame was cut (see errCutFrame) when p follows its last
+			// packet, or only padding came between them. Every packet with a
+			// payload pushed while a frame is open joins it or ends it, so the
+			// packet before p is that last one.
+			cut := afterPadding
+			if info := r.currentFrameInfo; info != nil && len(info.packets) > 0 {
+				cut = cut || p.SequenceNumber == info.packets[len(info.packets)-1]+1
+			}
+
+			if cut {
+				log.WithField("session", r.ctx.Value("session")).
+					Debugf("Discarding VP8 frame: %v, packets=%v, new_seq=%d", errCutFrame, logMsgPkts, p.SequenceNumber)
+				r.discard(types.DiscardRoutine)
+			} else {
+				log.WithField("session", r.ctx.Value("session")).
+					Warnf("Discarding incomplete VP8 frame: packets=%v, size=%d, elapsed=%v, new_seq=%d",
+						logMsgPkts,
+						len(r.currentFrame),
+						time.Since(r.frameStartTime), p.SequenceNumber)
+			}
 
 			r.currentFrame = nil
 			r.currentFrameInfo = nil

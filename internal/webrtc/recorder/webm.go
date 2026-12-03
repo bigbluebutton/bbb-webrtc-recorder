@@ -275,6 +275,12 @@ func (r *WebmRecorder) PushVideo(p *rtp.Packet) {
 
 // PushVideoAt pushes p, which arrived at at.
 func (r *WebmRecorder) PushVideoAt(p *rtp.Packet, at time.Time) {
+	r.pushVideoAt(p, at, false)
+}
+
+// pushVideoAt pushes p, which arrived at at. afterPadding reports that only
+// padding came between p and the packet pushed before it.
+func (r *WebmRecorder) pushVideoAt(p *rtp.Packet, at time.Time, afterPadding bool) {
 	if !r.hasVideo || p == nil {
 		return
 	}
@@ -297,7 +303,7 @@ func (r *WebmRecorder) PushVideoAt(p *rtp.Packet, at time.Time) {
 	if !r.useCustomSampler {
 		r.pushVP8Builtin(p, at)
 	} else {
-		r.pushVP8Custom(p, at)
+		r.pushVP8Custom(p, at, afterPadding)
 	}
 }
 

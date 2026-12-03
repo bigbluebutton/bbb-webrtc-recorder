@@ -217,8 +217,8 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
   it is the codec LiveKit sends.
 - **Discarded frames:** the stats file's `discardedFrames` and
   `recorder_discarded_frames_total` count the VP8 and H.264 frames
-  discarded, by `reason`. `routine` covers LiveKit's blank key frames, H.264
-  frames cut at a layer switch or a pause, and padding. The log shows routine
+  discarded, by `reason`. `routine` covers LiveKit's blank key frames, frames
+  cut at a layer switch or a pause, and padding. The log shows routine
   discards at debug level only. A `malformed` or `invalid` frame's log
   message has that word, and a `too_large` frame's message gives the size
   limit.

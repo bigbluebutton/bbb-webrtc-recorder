@@ -1501,22 +1501,18 @@ func (w *LiveKitWebRTC) readTrack(src trackSource, info trackInfo, buffer *track
 	rtpWriter, rtpWriterExists := w.rtpWriters[info.id]
 	w.m.Unlock()
 
-	samples := info.kind == TrackKindVideo && info.codec != nil && info.codec.TakesSamples()
 	writePackets := func(released []bufferSample) {
 		for _, s := range released {
-			if samples {
+			// A sample tells the recorder where padding was, also for a codec
+			// that takes packets one at a time.
+			if info.kind == TrackKindVideo {
 				w.rec.PushVideoSample(videoSampleOf(s))
 
 				continue
 			}
 
 			for _, p := range s.packets {
-				switch info.kind {
-				case TrackKindVideo:
-					w.rec.PushVideoAt(p.Packet, p.ReceivedAt)
-				case TrackKindAudio:
-					w.rec.PushAudioAt(p.Packet, p.ReceivedAt)
-				}
+				w.rec.PushAudioAt(p.Packet, p.ReceivedAt)
 			}
 		}
 
