@@ -3,6 +3,7 @@ package appstats
 import (
 	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/config"
@@ -562,10 +563,14 @@ func UpdateCaptureMetrics(stats *CaptureStats) {
 					"mime":   trackStats.PubMimeType,
 				}).Add(float64(trackStats.RecorderTrackStats.RTPDiscontInfo.Count))
 
-				VP8PictureIDDiscontinuities.With(prometheus.Labels{
-					"source": trackStats.Source,
-					"mime":   trackStats.PubMimeType,
-				}).Add(float64(trackStats.RecorderTrackStats.VP8PicIDDiscontInfo.Count))
+				// MimeType is the codec the recorder writes, which for a
+				// camera sent in its backup codec differs from the label.
+				if strings.EqualFold(trackStats.MimeType, "video/VP8") {
+					VP8PictureIDDiscontinuities.With(prometheus.Labels{
+						"source": trackStats.Source,
+						"mime":   trackStats.PubMimeType,
+					}).Add(float64(trackStats.RecorderTrackStats.VP8PicIDDiscontInfo.Count))
+				}
 
 				KeyframeCount.With(prometheus.Labels{
 					"source": trackStats.Source,

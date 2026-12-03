@@ -138,6 +138,63 @@ func TestUpdateCaptureMetricsMediaClock(t *testing.T) {
 	}
 }
 
+// captureSeries returns the capture series of source in registry, keyed by
+// family name and, where the family has one, its kind label. A value is a
+// counter's value or a histogram's sample count.
+func captureSeries(t *testing.T, registry *prometheus.Registry, source string) map[string]float64 {
+	t.Helper()
+
+	families, err := registry.Gather()
+	require.NoError(t, err)
+
+	got := map[string]float64{}
+	for _, family := range families {
+		for _, metric := range family.GetMetric() {
+			labels := map[string]string{}
+			for _, l := range metric.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+			if labels["source"] != source {
+				continue
+			}
+			key := family.GetName()
+			if kind, ok := labels["kind"]; ok {
+				key += "{kind=" + kind + "}"
+			}
+			got[key] = metric.GetCounter().GetValue() + float64(metric.GetHistogram().GetSampleCount())
+		}
+	}
+
+	return got
+}
+
+func TestUpdateCaptureMetricsAddsVP8PictureIDsForVP8Only(t *testing.T) {
+	registry := useFreshRegistry(t)
+	RegisterMetrics()
+
+	const name = "recorder_vp8_picture_id_discontinuities_total"
+	track := func(source, kind, mime, pubMime string) *TrackStats {
+		return &TrackStats{Source: source, TrackKind: kind, MimeType: mime, PubMimeType: pubMime,
+			Buffer: &BufferStatsWrapper{}, RecorderTrackStats: &types.RecorderTrackStats{
+				VP8PicIDDiscontInfo: types.DiscontinuityInfo{Count: 2},
+			}}
+	}
+	vp8 := track("vp8-picture-ids-vp8", "video", "video/VP8", "video/VP8")
+	// A camera LiveKit sends in its VP8 backup codec.
+	backup := track("vp8-picture-ids-backup", "video", "video/VP8", "video/H264")
+	h264 := track("vp8-picture-ids-h264", "video", "video/H264", "video/H264")
+	mic := track("vp8-picture-ids-mic", "audio", "audio/opus", "audio/red")
+	before := captureSeries(t, registry, vp8.Source)[name]
+	beforeBackup := captureSeries(t, registry, backup.Source)[name]
+
+	UpdateCaptureMetrics(&CaptureStats{Tracks: map[string]*TrackStats{"a": vp8, "b": backup, "c": h264, "d": mic}})
+
+	assert.InDelta(t, before+2, captureSeries(t, registry, vp8.Source)[name], 0)
+	assert.InDelta(t, beforeBackup+2, captureSeries(t, registry, backup.Source)[name], 0)
+	assert.NotContains(t, captureSeries(t, registry, h264.Source), name)
+	assert.NotContains(t, captureSeries(t, registry, mic.Source), name)
+}
+
 func TestOnServerResponseCountsTheMediaStart(t *testing.T) {
 	count := func(method string) float64 {
 		var m dto.Metric
