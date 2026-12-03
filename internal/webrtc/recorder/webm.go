@@ -210,7 +210,17 @@ func (r *WebmRecorder) GetStats() *types.RecorderStats {
 	r.m.Lock()
 	defer r.m.Unlock()
 
+	// The tracks' stats are copied: the averages below divide sums that the
+	// recording keeps adding to.
 	stats := r.stats
+	if r.stats.Audio != nil {
+		audio := *r.stats.Audio
+		stats.Audio = &audio
+	}
+	if r.stats.Video != nil {
+		video := *r.stats.Video
+		stats.Video = &video
+	}
 
 	if stats.Audio != nil {
 		stats.Audio.EndTime = time.Now().Unix()

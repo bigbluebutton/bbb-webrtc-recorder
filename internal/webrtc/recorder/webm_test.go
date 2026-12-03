@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/at-wat/ebml-go/mkvcore"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
 	"github.com/pion/rtp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1142,4 +1143,30 @@ func TestPacketRetentionAndCopying(t *testing.T) {
 		blocks++
 	}
 	assert.Equal(t, 100, blocks)
+}
+
+// Calling GetStats again, or changing what it returned, leaves the
+// recording's stats as they were.
+func TestWebmRecorderGetStatsReturnsACopy(t *testing.T) {
+	tr, err := corpus.GenerateVP8(corpus.VP8Options{FPS: 30, Frames: 30, KeyInterval: 30})
+	require.NoError(t, err)
+	rec := NewWebmRecorder(filepath.Join(t.TempDir(), "video.webm"), 0o600, 256, 32, true, false)
+	rec.SetHasVideo(true)
+	for _, r := range tr.Records {
+		if p := r.Packet(); p != nil {
+			rec.PushVideo(p)
+		}
+	}
+	rec.Close()
+
+	first := rec.GetStats().Video
+	require.NotNil(t, first)
+	require.Equal(t, 30, first.WrittenSamples)
+	frameSize := first.AvgFrameSizeBytes
+	require.Positive(t, frameSize)
+	first.WrittenSamples = 0
+
+	second := rec.GetStats().Video
+	assert.Equal(t, 30, second.WrittenSamples)
+	assert.Equal(t, frameSize, second.AvgFrameSizeBytes)
 }
