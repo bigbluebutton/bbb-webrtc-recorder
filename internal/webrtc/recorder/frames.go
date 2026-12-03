@@ -69,7 +69,7 @@ var errCutFrame = errors.New("cut short")
 var errSequenceGap = errors.New("sequence gap")
 
 // routineFrameError reports whether err is a loss LiveKit causes in normal
-// operation, which PushVideoSample logs at Debug.
+// operation, which the recorder logs at Debug.
 func routineFrameError(err error) bool {
 	return errors.Is(err, errUnusableKeyFrame) || errors.Is(err, errCutFrame) || errors.Is(err, errSequenceGap)
 }
@@ -83,6 +83,24 @@ func refusedKeyFrame(err error) error {
 	}
 
 	return nil
+}
+
+// Why a frame is discarded.
+const (
+	discardRoutine   = "routine"
+	discardInvalid   = "invalid"
+	discardMalformed = "malformed"
+)
+
+func discardReason(err error) string {
+	switch {
+	case routineFrameError(err):
+		return discardRoutine
+	case refusedKeyFrame(err) != nil:
+		return discardInvalid
+	default:
+		return discardMalformed
+	}
 }
 
 // FormatFor returns Matroska if the recorder writes one of mimeTypes and

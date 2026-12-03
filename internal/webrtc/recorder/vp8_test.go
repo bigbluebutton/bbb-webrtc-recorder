@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
@@ -66,6 +67,43 @@ func TestWebmRecorderFlagsKeyFramesThatSpanPackets(t *testing.T) {
 		assert.Equal(t, 3, video.VP8Keyframes, "custom sampler %v", custom)
 		assert.NoError(t, video.CheckVP8KeyFlags(), "custom sampler %v", custom)
 		assert.Equal(t, 3, rec.GetStats().Video.KeyframeCount, "custom sampler %v", custom)
+	}
+}
+
+// The custom assembler words a discarded frame as PushVideoSample does.
+// LiveKit's blank key frames, 8x8, are routine.
+func TestWebmRecorderLogsDiscardedVP8Frames(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		payload []byte
+		// warned are the starts of the messages logged at Warn.
+		warned []string
+	}{
+		{"blank key frame", corpus.VP8Payload(2, true, true, 8, 8), nil},
+		{"oversized key frame", corpus.VP8Payload(2, true, true, 9000, 9000),
+			[]string{"Discarding invalid VP8 frame: invalid dimensions: 9000x9000"}},
+		{"short delta frame", corpus.VP8Payload(2, true, false, 0, 0),
+			[]string{"Discarding malformed VP8 frame: frame too small"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := NewWebmRecorder(filepath.Join(t.TempDir(), "video.webm"), 0o600, 256, 32, true, false)
+			rec.SetHasVideo(true)
+
+			warned := warnings(func() {
+				for i, payload := range [][]byte{corpus.VP8Payload(1, true, true, 640, 480), tt.payload} {
+					rec.PushVideo(&rtp.Packet{
+						Header:  rtp.Header{SequenceNumber: uint16(i + 1), Timestamp: uint32(i) * 3000, Marker: true},
+						Payload: payload,
+					})
+				}
+			})
+			rec.Close()
+
+			require.Len(t, warned, len(tt.warned), "%q", warned)
+			for i, want := range tt.warned {
+				assert.True(t, strings.HasPrefix(warned[i], want), "%q", warned[i])
+			}
+		})
 	}
 }
 
