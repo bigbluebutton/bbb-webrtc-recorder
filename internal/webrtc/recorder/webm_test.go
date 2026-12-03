@@ -27,9 +27,9 @@ func testSessionContext() context.Context {
 }
 
 func TestWebmRecorder_ConcurrentAudioPush(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	// Initialize recorder with small buffer sizes to increase chance of race conditions
 	rec := NewWebmRecorder(
@@ -79,9 +79,9 @@ func TestWebmRecorder_ConcurrentAudioPush(t *testing.T) {
 }
 
 func TestWebmRecorder_AudioBufferOverflow(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -113,9 +113,9 @@ func TestWebmRecorder_AudioBufferOverflow(t *testing.T) {
 }
 
 func TestWebmRecorder_DisorderedAudioPackets(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -147,9 +147,9 @@ func TestWebmRecorder_DisorderedAudioPackets(t *testing.T) {
 }
 
 func TestWebmRecorder_NilAudioPacket(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -180,9 +180,9 @@ func TestWebmRecorder_NilAudioPacket(t *testing.T) {
 }
 
 func TestWebmRecorder_EmptyAudioPacket(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -211,9 +211,9 @@ func TestWebmRecorder_EmptyAudioPacket(t *testing.T) {
 }
 
 func TestWebmRecorder_RapidAudioPacketSequence(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -246,9 +246,9 @@ func TestWebmRecorder_RapidAudioPacketSequence(t *testing.T) {
 // TestWebmRecorder_SampleBuilderRaceCondition tests the specific race condition
 // that can occur when packets are being released while being accessed
 func TestWebmRecorder_SampleBuilderRaceCondition(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	// Use very small buffer size to increase chance of race conditions
 	rec := NewWebmRecorder(
@@ -315,9 +315,9 @@ func TestWebmRecorder_SampleBuilderRaceCondition(t *testing.T) {
 // TestWebmRecorder_PacketReleaseRace tests the specific scenario where
 // packets are being released while the samplebuilder is trying to access them
 func TestWebmRecorder_PacketReleaseRace(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -380,9 +380,9 @@ func TestWebmRecorder_PacketReleaseRace(t *testing.T) {
 // TestWebmRecorder_ConcurrentPushPop tests that concurrent push and pop
 // operations do not panic
 func TestWebmRecorder_ConcurrentPushPop(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -446,9 +446,9 @@ func TestWebmRecorder_ConcurrentPushPop(t *testing.T) {
 // TestWebmRecorder_BufferOverflowWithRelease tests buffer overflow
 // combined with packet release
 func TestWebmRecorder_BufferOverflowWithRelease(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -507,9 +507,9 @@ func TestWebmRecorder_BufferOverflowWithRelease(t *testing.T) {
 // TestWebmRecorder_DisorderedPacketsWithRelease tests handling of
 // disordered packets combined with packet release
 func TestWebmRecorder_DisorderedPacketsWithRelease(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -568,9 +568,9 @@ func TestWebmRecorder_DisorderedPacketsWithRelease(t *testing.T) {
 // TestWebmRecorder_Audio62PacketGap guards against a panic on a 62-packet
 // gap in the audio stream
 func TestWebmRecorder_Audio62PacketGap(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -626,9 +626,9 @@ func TestWebmRecorder_AudioPacketGaps(t *testing.T) {
 
 	for _, gapSize := range gapSizes {
 		t.Run(fmt.Sprintf("Gap_%d", gapSize), func(t *testing.T) {
-			tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+			tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 			require.NoError(t, err)
-			defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+			require.NoError(t, tmpFile.Close())
 
 			rec := NewWebmRecorder(
 				tmpFile.Name(),
@@ -682,9 +682,9 @@ func TestWebmRecorder_AudioPacketGaps(t *testing.T) {
 // TestWebmRecorder_Audio62PacketGapConcurrent tests the 62-packet gap with
 // the packets after it pushed concurrently
 func TestWebmRecorder_Audio62PacketGapConcurrent(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -759,9 +759,9 @@ func TestWebmRecorder_Audio62PacketGapConcurrent(t *testing.T) {
 // TestWebmRecorder_ExactIssueScenario replays the 62-packet gap at the
 // sequence numbers of the original panic
 func TestWebmRecorder_ExactIssueScenario(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -821,9 +821,9 @@ func TestWebmRecorder_ExactIssueScenario(t *testing.T) {
 // TestWebmRecorder_HighSequenceNumber62Gap tests if starting with a high sequence number
 // and then having a 62-packet gap panics
 func TestWebmRecorder_HighSequenceNumber62Gap(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -865,9 +865,9 @@ func TestWebmRecorder_HighSequenceNumber62Gap(t *testing.T) {
 
 // TestWebmRecorder_Multiple62Gaps tests multiple 62-packet gaps in sequence
 func TestWebmRecorder_Multiple62Gaps(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -924,9 +924,9 @@ func TestWebmRecorder_Multiple62Gaps(t *testing.T) {
 
 // TestWebmRecorder_Audio62Opus tests 62-packet gap with Opus-like data
 func TestWebmRecorder_Audio62Opus(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+	tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 	require.NoError(t, err)
-	defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+	require.NoError(t, tmpFile.Close())
 
 	rec := NewWebmRecorder(
 		tmpFile.Name(),
@@ -990,9 +990,9 @@ func TestWebmRecorder_AdditionalEdgeCases(t *testing.T) {
 		testFunc func(t *testing.T)
 	}{
 		{"BufferSizeEqual62", func(t *testing.T) {
-			tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+			tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 			require.NoError(t, err)
-			defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+			require.NoError(t, tmpFile.Close())
 
 			rec := NewWebmRecorder(
 				tmpFile.Name(),
@@ -1031,9 +1031,9 @@ func TestWebmRecorder_AdditionalEdgeCases(t *testing.T) {
 			rec.Close()
 		}},
 		{"RapidPushAfterGap", func(t *testing.T) {
-			tmpFile, err := os.CreateTemp("", "test-recording-*.webm")
+			tmpFile, err := os.CreateTemp(t.TempDir(), "test-recording-*.webm")
 			require.NoError(t, err)
-			defer os.Remove(tmpFile.Name()) //nolint:errcheck // Test cleanup, error not critical
+			require.NoError(t, tmpFile.Close())
 
 			rec := NewWebmRecorder(
 				tmpFile.Name(),
