@@ -152,7 +152,8 @@ func NewWebmRecorder(
 		lastKeyFrameTime:      time.Now(),
 		// TODO Make this configurable or remove the timeout altogether - prlanzarin
 		frameTimeout: time.Millisecond * 2000,
-		// maxFrameSize = 5MB (basically disabled for now)
+		// Far above any camera or screen-share frame, so it only drops a
+		// broken one. The samplebuilder VP8 assembler does not check it.
 		maxFrameSize:  10 * 1024 * 1024,
 		skipSignaled:  false,
 		hasAudio:      false,
