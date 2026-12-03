@@ -139,8 +139,8 @@ func TestUpdateCaptureMetricsMediaClock(t *testing.T) {
 }
 
 // captureSeries returns the capture series of source in registry, keyed by
-// family name and, where the family has one, its kind label. A value is a
-// counter's value or a histogram's sample count.
+// family name and, where the family has them, its kind and reason labels. A
+// value is a counter's value or a histogram's sample count.
 func captureSeries(t *testing.T, registry *prometheus.Registry, source string) map[string]float64 {
 	t.Helper()
 
@@ -158,8 +158,10 @@ func captureSeries(t *testing.T, registry *prometheus.Registry, source string) m
 				continue
 			}
 			key := family.GetName()
-			if kind, ok := labels["kind"]; ok {
-				key += "{kind=" + kind + "}"
+			for _, name := range []string{"kind", "reason"} {
+				if value, ok := labels[name]; ok {
+					key += "{" + name + "=" + value + "}"
+				}
 			}
 			got[key] = metric.GetCounter().GetValue() + float64(metric.GetHistogram().GetSampleCount())
 		}
@@ -227,8 +229,11 @@ func TestUpdateCaptureMetricsWritesEachSeriesForItsTrackKind(t *testing.T) {
 		"recorder_rtp_discontinuities_total{kind=video}":     3,
 		"recorder_vp8_picture_id_discontinuities_total":      0,
 		"recorder_keyframes_total":                           0,
-		"recorder_corrupted_frames_total":                    0,
 		"recorder_written_samples_total{kind=video}":         50,
+		"recorder_discarded_frames_total{reason=routine}":    0,
+		"recorder_discarded_frames_total{reason=malformed}":  0,
+		"recorder_discarded_frames_total{reason=invalid}":    0,
+		"recorder_discarded_frames_total{reason=too_large}":  0,
 	}, added(beforeCamera, captureSeries(t, registry, camera.Source)))
 	assert.Equal(t, map[string]float64{
 		"recorder_packet_loss_buffer_percentage{kind=audio}": 1,
@@ -236,6 +241,28 @@ func TestUpdateCaptureMetricsWritesEachSeriesForItsTrackKind(t *testing.T) {
 		"recorder_rtp_discontinuities_total{kind=audio}":     3,
 		"recorder_written_samples_total{kind=audio}":         50,
 	}, added(beforeMic, captureSeries(t, registry, mic.Source)))
+}
+
+func TestUpdateCaptureMetricsCountsDiscardedFramesByReason(t *testing.T) {
+	registry := useFreshRegistry(t)
+	RegisterMetrics()
+
+	const name = "recorder_discarded_frames_total"
+	camera := &TrackStats{Source: "discards-camera", TrackKind: "video", MimeType: "video/H264", PubMimeType: "video/H264",
+		Buffer: &BufferStatsWrapper{}, RecorderTrackStats: &types.RecorderTrackStats{
+			DiscardedFrames: map[string]int{"routine": 3, "malformed": 1},
+		}}
+	before := captureSeries(t, registry, camera.Source)
+
+	UpdateCaptureMetrics(&CaptureStats{Tracks: map[string]*TrackStats{"CAMERA": camera}})
+
+	after := captureSeries(t, registry, camera.Source)
+	assert.InDelta(t, 3, after[name+"{reason=routine}"]-before[name+"{reason=routine}"], 0)
+	assert.InDelta(t, 1, after[name+"{reason=malformed}"]-before[name+"{reason=malformed}"], 0)
+	for _, reason := range []string{"invalid", "too_large"} {
+		assert.Contains(t, after, name+"{reason="+reason+"}", "every reason, at 0 too")
+		assert.InDelta(t, 0, after[name+"{reason="+reason+"}"]-before[name+"{reason="+reason+"}"], 0)
+	}
 }
 
 func TestOnServerResponseCountsTheMediaStart(t *testing.T) {

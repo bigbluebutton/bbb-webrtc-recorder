@@ -271,8 +271,17 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 	vp8Packet := codecs.VP8Packet{}
 
 	if _, err := vp8Packet.Unmarshal(p.Payload); err != nil {
-		log.WithField("session", r.ctx.Value("session")).
-			Debugf("Failed to unmarshal VP8 packet: seq=%d, err=%v", p.SequenceNumber, err)
+		logger := log.WithField("session", r.ctx.Value("session"))
+		// A frame skipped while the recording waits for a key frame is not
+		// counted.
+		if r.hasKeyFrame {
+			logger.Warnf("Discarding malformed VP8 frame: seq=%d: %v", p.SequenceNumber, err)
+			r.discard(types.DiscardMalformed)
+		} else {
+			logger.Debugf("Failed to unmarshal VP8 packet: seq=%d, err=%v", p.SequenceNumber, err)
+		}
+		r.currentFrame = nil
+		r.currentFrameInfo = nil
 		r.hasKeyFrame = false
 		r.RequestKeyframe()
 		return
@@ -482,6 +491,7 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 				logMsgPkts,
 			)
 
+		r.discard(types.DiscardTooLarge)
 		r.currentFrame = nil
 		r.currentFrameInfo = nil
 		r.hasKeyFrame = false
@@ -537,14 +547,15 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 			)
 		}
 
+		reason := discardReason(err)
 		logger := log.WithField("session", r.ctx.Value("session"))
-		if reason := discardReason(err); reason == discardRoutine {
+		if reason == types.DiscardRoutine {
 			logger.Debugf("Discarding VP8 frame: %v, packets=%v", err, logMsgPkts)
 		} else {
 			logger.Warnf("Discarding %s VP8 frame: %v, packets=%v", reason, err, logMsgPkts)
 		}
 
-		r.corruptedFrameCount++
+		r.discard(reason)
 		r.currentFrame = nil
 		r.currentFrameInfo = nil
 		r.hasKeyFrame = false
@@ -565,7 +576,6 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 	}
 
 	r.lastFrameSize = len(r.currentFrame)
-	r.corruptedFrameCount = 0 // Reset corruption counter on valid frame
 
 	frameSize := len(r.currentFrame)
 	log.WithField("session", r.ctx.Value("session")).

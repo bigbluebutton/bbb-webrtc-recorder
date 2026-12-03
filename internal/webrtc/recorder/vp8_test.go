@@ -1,6 +1,7 @@
 package recorder
 
 import (
+	"bytes"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,31 +71,52 @@ func TestWebmRecorderFlagsKeyFramesThatSpanPackets(t *testing.T) {
 	}
 }
 
-// The custom assembler words a discarded frame as PushVideoSample does.
-// LiveKit's blank key frames, 8x8, are routine.
-func TestWebmRecorderLogsDiscardedVP8Frames(t *testing.T) {
+// unreadableVP8 has the X bit with no extension byte after it.
+var unreadableVP8 = []byte{0x80}
+
+// The custom VP8 assembler logs and counts a discarded frame the way
+// PushVideoSample does. LiveKit's 8x8 blank key frames are routine.
+func TestWebmRecorderReportsDiscardedVP8Frames(t *testing.T) {
+	filler := bytes.Repeat([]byte{0xaa}, 100)
+	noStartCode := corpus.VP8Payload(2, true, true, 8, 8)
+	noStartCode[7] = 0 // the start code's first byte, after the 4-byte descriptor
 	for _, tt := range []struct {
-		name    string
-		payload []byte
+		name string
+		// frame is the payloads of the frame after a valid key frame.
+		frame [][]byte
 		// warned are the starts of the messages logged at Warn.
 		warned []string
+		reason string
 	}{
-		{"blank key frame", corpus.VP8Payload(2, true, true, 8, 8), nil},
-		{"oversized key frame", corpus.VP8Payload(2, true, true, 9000, 9000),
-			[]string{"Discarding invalid VP8 frame: invalid dimensions: 9000x9000"}},
-		{"short delta frame", corpus.VP8Payload(2, true, false, 0, 0),
-			[]string{"Discarding malformed VP8 frame: frame too small"}},
+		{"blank key frame", [][]byte{corpus.VP8Payload(2, true, true, 8, 8)}, nil, "routine"},
+		{"oversized key frame", [][]byte{corpus.VP8Payload(2, true, true, 9000, 9000)},
+			[]string{"Discarding invalid VP8 frame: invalid dimensions: 9000x9000"}, "invalid"},
+		{"short delta frame", [][]byte{corpus.VP8Payload(2, true, false, 0, 0)},
+			[]string{"Discarding malformed VP8 frame: frame too small"}, "malformed"},
+		{"small key frame without its start code", [][]byte{noStartCode},
+			[]string{"Discarding malformed VP8 frame: key frame without its start code"}, "malformed"},
+		{"packet the assembler cannot read", [][]byte{corpus.VP8Payload(2, true, false, 0, 0), unreadableVP8},
+			[]string{"Discarding malformed VP8 frame: seq=3"}, "malformed"},
+		{"frame over maxFrameSize", [][]byte{
+			append(corpus.VP8Payload(2, true, false, 0, 0), filler...),
+			append(corpus.VP8Payload(2, false, false, 0, 0), filler...),
+		}, []string{"Frame exceeds max size"}, "too_large"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := NewWebmRecorder(filepath.Join(t.TempDir(), "video.webm"), 0o600, 256, 32, true, false)
 			rec.SetHasVideo(true)
+			rec.maxFrameSize = 150
 
 			warned := warnings(func() {
-				for i, payload := range [][]byte{corpus.VP8Payload(1, true, true, 640, 480), tt.payload} {
-					rec.PushVideo(&rtp.Packet{
-						Header:  rtp.Header{SequenceNumber: uint16(i + 1), Timestamp: uint32(i) * 3000, Marker: true},
-						Payload: payload,
-					})
+				seq := uint16(1)
+				for i, frame := range [][][]byte{{corpus.VP8Payload(1, true, true, 640, 480)}, tt.frame} {
+					for j, payload := range frame {
+						rec.PushVideo(&rtp.Packet{
+							Header:  rtp.Header{SequenceNumber: seq, Timestamp: uint32(i) * 3000, Marker: j == len(frame)-1},
+							Payload: payload,
+						})
+						seq++
+					}
 				}
 			})
 			rec.Close()
@@ -102,6 +124,60 @@ func TestWebmRecorderLogsDiscardedVP8Frames(t *testing.T) {
 			require.Len(t, warned, len(tt.warned), "%q", warned)
 			for i, want := range tt.warned {
 				assert.True(t, strings.HasPrefix(warned[i], want), "%q", warned[i])
+			}
+			stats := rec.GetStats().Video
+			assert.Equal(t, map[string]int{tt.reason: 1}, stats.DiscardedFrames)
+			assert.Equal(t, 1, stats.WrittenSamples)
+			stats.DiscardedFrames[tt.reason] = 0
+			assert.Equal(t, map[string]int{tt.reason: 1}, rec.GetStats().Video.DiscardedFrames, "GetStats copies the map")
+		})
+	}
+}
+
+// A run of unreadable packets counts as one malformed frame. While the
+// recording waits for a key frame, nothing is counted.
+func TestWebmRecorderCountsNoUnreadableVP8PacketWhileWaitingForAKeyFrame(t *testing.T) {
+	key := func(pic uint16) []byte { return corpus.VP8Payload(pic, true, true, 640, 480) }
+	for _, tt := range []struct {
+		name string
+		// frames holds each frame's payloads, one packet per payload.
+		frames  [][][]byte
+		written int
+		// warned is the start of the one message logged at Warn, if any.
+		warned    string
+		discarded map[string]int
+	}{
+		{"three in one frame", [][][]byte{
+			{key(1)}, {corpus.VP8Payload(2, true, false, 0, 0), unreadableVP8, unreadableVP8, unreadableVP8}, {key(3)},
+		}, 2, "Discarding malformed VP8 frame: seq=3", map[string]int{"malformed": 1}},
+		{"before the first key frame", [][][]byte{{unreadableVP8}, {key(1)}}, 1, "", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := NewWebmRecorder(filepath.Join(t.TempDir(), "video.webm"), 0o600, 256, 32, true, false)
+			rec.SetHasVideo(true)
+
+			seq := uint16(1)
+			warned := warnings(func() {
+				for i, frame := range tt.frames {
+					for j, payload := range frame {
+						rec.PushVideo(&rtp.Packet{
+							Header:  rtp.Header{SequenceNumber: seq, Timestamp: uint32(i) * 3000, Marker: j == len(frame)-1},
+							Payload: payload,
+						})
+						seq++
+					}
+				}
+			})
+			rec.Close()
+
+			stats := rec.GetStats().Video
+			assert.Equal(t, tt.written, stats.WrittenSamples)
+			assert.Equal(t, tt.discarded, stats.DiscardedFrames)
+			if tt.warned == "" {
+				assert.Empty(t, warned)
+			} else {
+				require.Len(t, warned, 1)
+				assert.True(t, strings.HasPrefix(warned[0], tt.warned), warned[0])
 			}
 		})
 	}

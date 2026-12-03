@@ -317,6 +317,8 @@ func TestWebmRecorderH264WarnsOnceOfEachRefusedKeyFrame(t *testing.T) {
 			"Discarding invalid video/h264 frame: IDR at timestamp 24001: unsupported pixel format: chroma_format_idc 1, bit depths 16/8",
 			"Discarding invalid video/h264 frame: IDR at timestamp 30001: parameter sets avcC cannot hold: avcC holds at most 31 SPS and 255 PPS, got 32 and 1",
 		}, logged, "blank key frames and the cut frame stay at Debug")
+		assert.Equal(t, map[string]int{"routine": 3, "invalid": 9}, rec.GetStats().Video.DiscardedFrames,
+			"the cut frame and two blank frames, then each refused key frame")
 	})
 }
 
@@ -519,6 +521,8 @@ func TestWebmRecorderH264ResumesAtAKeyFrameAfterAMalformedDeltaFrame(t *testing.
 		assert.Equal(t, 1, req.count())
 		require.Len(t, logged, 1)
 		assert.Contains(t, logged[0], "Discarding malformed video/h264 frame")
+		assert.Equal(t, map[string]int{"malformed": 1}, rec.GetStats().Video.DiscardedFrames,
+			"the delta frame skipped until the next key frame is not counted")
 	})
 }
 
@@ -547,6 +551,23 @@ func TestWebmRecorderH264DropsAFrameCutBetweenSlices(t *testing.T) {
 			{false, 200, avccOf(testAU(t, 1))},
 		}, readVideoBlocks(t, rec.GetFilePath()))
 		assert.Zero(t, req.count(), "the key frame came with the cut frame")
+		assert.Equal(t, map[string]int{"routine": 1}, rec.GetStats().Video.DiscardedFrames)
+	})
+}
+
+func TestWebmRecorderH264DiscardsAFrameOverMaxFrameSize(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec, _ := newH264Recorder(t, false)
+		rec.maxFrameSize = len(avccOf(testAU(t, 0)))
+		s := &h264Stream{rec: rec, seq: 1, ts: 0}
+
+		s.push(false, testAU(t, 0))
+		sei := append([]byte{0x06}, bytes.Repeat([]byte{0x80}, rec.maxFrameSize)...)
+		s.push(true, append(testAU(t, 1), sei))
+		rec.Close()
+
+		assert.Len(t, readVideoBlocks(t, rec.GetFilePath()), 1)
+		assert.Equal(t, map[string]int{"too_large": 1}, rec.GetStats().Video.DiscardedFrames)
 	})
 }
 

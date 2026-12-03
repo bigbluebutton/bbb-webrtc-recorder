@@ -272,7 +272,7 @@ func TestCaptureMetricsLabelARedMicrophoneAudioRed(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(appstats.PLIRequests, appstats.PacketLossBuffer, appstats.SampleDuration,
 		appstats.FrameSize, appstats.RTPDiscontinuities, appstats.VP8PictureIDDiscontinuities,
-		appstats.KeyframeCount, appstats.CorruptedFrames, appstats.WrittenSamples,
+		appstats.KeyframeCount, appstats.DiscardedFrames, appstats.WrittenSamples,
 		appstats.MediaClockInsertedGaps, appstats.MediaClockInsertedGapSeconds,
 		appstats.MediaClockRateRatio, appstats.MediaClockEndLag)
 	appstats.UpdateCaptureMetrics(stats)

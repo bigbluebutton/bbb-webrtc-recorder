@@ -44,7 +44,7 @@ func frameTestFrames(packets []*rtp.Packet) ([]videoFrame, error) {
 	var err error
 	for _, p := range packets {
 		if p.Payload[0] == 'X' {
-			frames, err = append(frames, videoFrame{lost: true}), errMalformedTestFrame
+			frames, err = append(frames, videoFrame{lost: true, err: errMalformedTestFrame}), errMalformedTestFrame
 
 			continue
 		}

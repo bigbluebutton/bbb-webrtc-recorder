@@ -141,14 +141,15 @@ var (
 			"mime",   // mime type
 		})
 
-	CorruptedFrames = prometheus.NewCounterVec(prometheus.CounterOpts{
+	DiscardedFrames = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Subsystem: "recorder",
-		Name:      "corrupted_frames_total",
-		Help:      "Total number of corrupted frames",
+		Name:      "discarded_frames_total",
+		Help:      "Total number of video frames discarded, by reason",
 	},
 		[]string{
 			"source", // track source (e.g. camera, screen)
 			"mime",   // mime type
+			"reason", // one of types.DiscardReasons
 		})
 
 	WrittenSamples = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -355,7 +356,7 @@ func RegisterMetrics() {
 	prometheus.MustRegister(RTPDiscontinuities)
 	prometheus.MustRegister(VP8PictureIDDiscontinuities)
 	prometheus.MustRegister(KeyframeCount)
-	prometheus.MustRegister(CorruptedFrames)
+	prometheus.MustRegister(DiscardedFrames)
 	prometheus.MustRegister(WrittenSamples)
 	prometheus.MustRegister(RTPReadErrors)
 	prometheus.MustRegister(ParticipantReconnects)
@@ -550,7 +551,15 @@ func UpdateCaptureMetrics(stats *CaptureStats) {
 				if video {
 					FrameSize.With(labels).Observe(float64(rec.AvgFrameSizeBytes))
 					KeyframeCount.With(videoLabels).Add(float64(rec.KeyframeCount))
-					CorruptedFrames.With(videoLabels).Add(float64(rec.CorruptedFrames))
+					// Every reason, 0 included, so that increase() sees a later
+					// session's first discard. The first session of a source and
+					// MIME type creates the series at its own counts, which
+					// increase() misses.
+					for _, reason := range types.DiscardReasons {
+						DiscardedFrames.With(prometheus.Labels{
+							"source": trackStats.Source, "mime": trackStats.PubMimeType, "reason": reason,
+						}).Add(float64(rec.DiscardedFrames[reason]))
+					}
 
 					// MimeType is the codec the recorder writes, which for a
 					// camera sent in its backup codec differs from the label.

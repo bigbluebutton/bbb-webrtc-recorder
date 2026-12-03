@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/types"
 	"github.com/pion/rtp"
 	log "github.com/sirupsen/logrus"
 )
@@ -31,8 +32,9 @@ type VideoSample struct {
 // videoFrame is one coded picture as the container stores it.
 type videoFrame struct {
 	// lost marks frames dropped in this place: decoding resumes at the
-	// next key frame. A lost frame holds nothing else.
+	// next key frame. A lost frame holds only err, the reason it was lost.
 	lost      bool
+	err       error
 	data      []byte
 	timestamp uint32
 	// keyFrame reports whether decoding can start at the frame.
@@ -85,21 +87,14 @@ func refusedKeyFrame(err error) error {
 	return nil
 }
 
-// Why a frame is discarded.
-const (
-	discardRoutine   = "routine"
-	discardInvalid   = "invalid"
-	discardMalformed = "malformed"
-)
-
 func discardReason(err error) string {
 	switch {
 	case routineFrameError(err):
-		return discardRoutine
+		return types.DiscardRoutine
 	case refusedKeyFrame(err) != nil:
-		return discardInvalid
+		return types.DiscardInvalid
 	default:
-		return discardMalformed
+		return types.DiscardMalformed
 	}
 }
 
@@ -248,6 +243,7 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	for _, f := range frames {
 		if f.lost {
 			r.hasKeyFrame, lost = false, true
+			r.discard(discardReason(f.err))
 
 			continue
 		}
@@ -309,6 +305,7 @@ func (r *WebmRecorder) writeVideoFrame(f videoFrame, ssrc uint32, at time.Time) 
 		log.WithField("session", r.ctx.Value("session")).
 			Logf(r.logLevel("too large"), "Discarding %s frame of %d bytes: the limit is %d",
 				r.videoCodec.MimeType, len(f.data), r.maxFrameSize)
+		r.discard(types.DiscardTooLarge)
 		r.hasKeyFrame = false
 		r.requestKeyframeUnlessDue(ssrc)
 

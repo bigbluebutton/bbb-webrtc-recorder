@@ -141,6 +141,7 @@ func TestReadTrackDropsAnH264FrameCutAtAPause(t *testing.T) {
 				assert.True(t, keys[20])
 				require.Len(t, discards, 1)
 				assert.Contains(t, discards[0], c.cause)
+				assert.Equal(t, map[string]int{"routine": 1}, rec.GetStats().Video.DiscardedFrames)
 				assert.True(t, strings.HasPrefix(discards[0], "debug: "), "a frame LiveKit cuts is routine: %s", discards[0])
 			})
 		})

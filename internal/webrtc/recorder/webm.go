@@ -3,6 +3,7 @@ package recorder
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"runtime/debug"
 	"sync"
@@ -110,13 +111,12 @@ type WebmRecorder struct {
 	audioSeqTracker *SequenceTracker
 
 	// Frame statistics
-	corruptedFrameCount int
-	lastFrameSize       int
-	frameTimeout        time.Duration
-	frameStartTime      time.Time
-	maxFrameSize        int
-	vp8Tracker          VP8PartitionTracker
-	ivfWriter           *IVFWriter
+	lastFrameSize  int
+	frameTimeout   time.Duration
+	frameStartTime time.Time
+	maxFrameSize   int
+	vp8Tracker     VP8PartitionTracker
+	ivfWriter      *IVFWriter
 
 	// Stats tracking
 	stats        types.RecorderStats
@@ -219,6 +219,7 @@ func (r *WebmRecorder) GetStats() *types.RecorderStats {
 	}
 	if r.stats.Video != nil {
 		video := *r.stats.Video
+		video.DiscardedFrames = maps.Clone(video.DiscardedFrames)
 		stats.Video = &video
 	}
 
@@ -694,6 +695,14 @@ func (r *WebmRecorder) trackRTPDiscontinuity(stats *types.BaseTrackStats, gap ui
 	if gap > stats.RTPDiscontInfo.MaxGap {
 		stats.RTPDiscontInfo.MaxGap = gap
 	}
+}
+
+// Locked. discard counts a video frame discarded for reason.
+func (r *WebmRecorder) discard(reason string) {
+	if r.stats.Video.DiscardedFrames == nil {
+		r.stats.Video.DiscardedFrames = map[string]int{}
+	}
+	r.stats.Video.DiscardedFrames[reason]++
 }
 
 func (r *WebmRecorder) trackFrameStats(stats *types.RecorderTrackStats, size int, isKeyFrame bool, duration time.Duration) {
