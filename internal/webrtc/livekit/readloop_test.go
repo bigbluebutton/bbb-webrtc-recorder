@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/appstats"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/config"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/types"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/recorder"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/utils"
@@ -180,6 +182,14 @@ func (r *pushRecorder) push(seqs *[]uint16, p *rtp.Packet, at time.Time) {
 }
 
 func (r *pushRecorder) PushVideoAt(p *rtp.Packet, at time.Time) { r.push(&r.video, p, at) }
+
+// PushVideoSample records each packet as PushVideoAt does: the adapter
+// pushes every video packet in a sample.
+func (r *pushRecorder) PushVideoSample(s recorder.VideoSample) {
+	for _, p := range s.Packets {
+		r.push(&r.video, p.Packet, p.At)
+	}
+}
 func (r *pushRecorder) PushAudioAt(p *rtp.Packet, at time.Time) { r.push(&r.audio, p, at) }
 
 // loopHarness is a LiveKitWebRTC without a room, to drive readTrack directly,
@@ -605,4 +615,91 @@ func TestReaderStartedAfterCloseIsNotWaitedFor(t *testing.T) {
 		time.Sleep(time.Minute) // let both readers end inside the bubble
 		synctest.Wait()
 	})
+}
+
+// cutAtAPause returns reads as LiveKit sends them when it pauses a downtrack
+// without RTX inside frame 20, after that frame's first packet. Padding with
+// a payload of n bytes follows at frame 20's timestamp, then frame 30 on,
+// with no sequence gap. reads holds 45 frames, with a key frame at 30.
+func cutAtAPause(t *testing.T, reads []trackRead, n int) []trackRead {
+	t.Helper()
+
+	var frames [][]trackRead
+	for _, r := range reads {
+		k := len(frames)
+		switch {
+		case r.pkt == nil:
+		case k == 0 || r.pkt.Timestamp != frames[k-1][0].pkt.Timestamp:
+			frames = append(frames, []trackRead{r})
+		default:
+			frames[k-1] = append(frames[k-1], r)
+		}
+	}
+	require.Len(t, frames, 45)
+	require.Greater(t, len(frames[20]), 1, "frame 20 is cut after its first packet")
+
+	cut := frames[20][0]
+	cut.pkt.Marker = false
+	pad := &rtp.Packet{Header: cut.pkt.Header, Payload: make([]byte, n)}
+	pad.Padding = true
+	pad.PaddingSize = byte(n)
+	pad.SequenceNumber++
+	out := slices.Concat(slices.Concat(frames[:20]...), []trackRead{cut, {at: cut.at, pkt: pad}})
+	seq := pad.SequenceNumber
+	for _, r := range slices.Concat(frames[30:]...) {
+		seq++
+		r.pkt.SequenceNumber = seq
+		out = append(out, r)
+	}
+
+	return out
+}
+
+// discardsLogged runs f with debug logging on, and returns each message it
+// logs that starts with "Discarding", prefixed with its level.
+func discardsLogged(f func()) []string {
+	std := log.StandardLogger()
+	defer std.ReplaceHooks(std.ReplaceHooks(make(log.LevelHooks)))
+	defer std.SetLevel(std.GetLevel())
+	std.SetLevel(log.DebugLevel)
+	hook := logtest.NewLocal(std)
+
+	f()
+
+	var discards []string
+	for _, e := range hook.AllEntries() {
+		if strings.HasPrefix(e.Message, "Discarding") {
+			discards = append(discards, e.Level.String()+": "+e.Message)
+		}
+	}
+
+	return discards
+}
+
+// The VP8 twin of TestReadTrackDropsAnH264FrameCutAtAPause. The track buffer
+// leaves the padding out, so the VP8 assembler sees a sequence gap before
+// frame 30, and a frame cut short before it.
+func TestReadTrackCountsAVP8FrameCutAtAPauseAsRoutine(t *testing.T) {
+	for name, n := range map[string]int{"1.13.10 padding": 0, "1.13.7 padding": 255} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rec := recorder.NewWebmRecorder(filepath.Join(t.TempDir(), "camera.webm"), 0o600, 256, 32, true, false)
+				rec.SetHasVideo(true)
+				h := newLoopHarness(rec, videoInfo.id)
+				tr, err := corpus.GenerateVP8(corpus.VP8Options{FPS: 15, Frames: 45, KeyInterval: 15, DeltaPackets: 2, SSRC: videoInfo.ssrc})
+				require.NoError(t, err)
+				all, _ := traceReads(tr)
+				reads := cutAtAPause(t, all, n)
+
+				discards := discardsLogged(func() { h.run(newFakeTrack(reads), videoInfo) })
+				rec.Close()
+
+				require.Len(t, discards, 1)
+				assert.True(t, strings.HasPrefix(discards[0], "debug: Discarding VP8 frame: cut short"), discards[0])
+				stats := rec.GetStats().Video
+				assert.Equal(t, map[string]int{"routine": 1}, stats.DiscardedFrames)
+				assert.Equal(t, 20+15, stats.WrittenSamples, "frames 0-19, then from the key frame at 30")
+			})
+		})
+	}
 }

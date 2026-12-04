@@ -25,9 +25,9 @@ type Codec struct {
 	KeyFrameStart func(p *rtp.Packet) bool
 
 	// frames splits the packets of a jitter-buffer sample into frames. A
-	// malformed frame becomes a lost one in its place. The error describes
-	// one loss. When the sample has a loss that routineFrameError does not
-	// count as routine, the error describes such a loss.
+	// malformed frame becomes a lost one in its place. The returned error
+	// describes one loss. When the sample has a loss that routineFrameError
+	// does not count as routine, the error describes such a loss.
 	frames func(packets []*rtp.Packet) ([]videoFrame, error)
 }
 
@@ -69,8 +69,8 @@ var (
 	registry = []*Codec{CodecVP8, CodecOpus, CodecH264}
 )
 
-// TakesSamples reports whether the codec's video goes to PushVideoSample,
-// whole jitter-buffer samples, instead of one packet at a time.
+// TakesSamples reports whether the codec splits a jitter-buffer sample into
+// frames itself, instead of taking its packets one at a time.
 func (c *Codec) TakesSamples() bool {
 	return c.frames != nil
 }

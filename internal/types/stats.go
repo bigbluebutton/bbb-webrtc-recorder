@@ -27,12 +27,32 @@ type BaseTrackStats struct {
 
 type RecorderTrackStats struct {
 	BaseTrackStats
-	CorruptedFrames     int               `json:"corruptedFrames,omitempty"`
+	// DiscardedFrames counts the video frames discarded, by reason. Units
+	// that h264AccessUnits loses next to each other in one sample count
+	// once, under the first of their reasons that is not routine.
+	DiscardedFrames     map[string]int    `json:"discardedFrames,omitempty"`
 	AvgFrameSizeBytes   int               `json:"avgFrameSizeBytes,omitempty"`
 	MaxFrameSizeBytes   int               `json:"maxFrameSizeBytes,omitempty"`
 	KeyframeCount       int               `json:"keyframeCount,omitempty"`
 	VP8PicIDDiscontInfo DiscontinuityInfo `json:"vp8PicIdDiscontInfo,omitempty"`
 }
+
+// The reasons a video frame is discarded.
+const (
+	// DiscardRoutine is a frame LiveKit sends in normal operation, such as
+	// a blank key frame or a frame cut at a layer switch.
+	DiscardRoutine = "routine"
+	// DiscardMalformed is a frame whose data does not parse.
+	DiscardMalformed = "malformed"
+	// DiscardInvalid is a key frame the recorder refuses for its size or
+	// its parameter sets, or an H.264 delta frame whose SPS it refuses.
+	DiscardInvalid = "invalid"
+	// DiscardTooLarge is a frame over the recorder's size limit.
+	DiscardTooLarge = "too_large"
+)
+
+// DiscardReasons lists every reason a frame is discarded.
+var DiscardReasons = []string{DiscardRoutine, DiscardMalformed, DiscardInvalid, DiscardTooLarge}
 
 type RecorderStats struct {
 	Audio *RecorderTrackStats `json:"audio,omitempty"`

@@ -215,6 +215,19 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
 - **Metrics:** the `mime` label is the publication's MIME type, also for a
   camera that LiveKit sends in its backup codec. On `recorder_active_tracks`
   it is the codec LiveKit sends.
+- **Discarded frames:** the stats file's `discardedFrames` and
+  `recorder_discarded_frames_total` count the VP8 and H.264 frames
+  discarded, by `reason`. `routine` covers LiveKit's blank key frames, frames
+  cut at a layer switch or a pause, and padding. The log shows routine
+  discards at debug level only. A `malformed` or `invalid` frame's log
+  message has that word, and a `too_large` frame's message gives the size
+  limit.
+- **Not counted:** frames dropped for lost packets, frames skipped until the
+  next key frame, and VP8 frames when `recorder.useCustomSampler` is off. A
+  VP8 packet the default assembler cannot read is not counted while the
+  recording waits for a key frame. Malformed or cut H.264 units, and units
+  lost to a sequence gap, count once when they are next to each other in one
+  sample.
 - **Replay corpus:** the `h264-*` seeds in
   `internal/webrtc/livekit/testdata/corpus/README.md`. `h264-layer-switch`,
   `h264-simulcast-orphan-sps`, `h264-blank-close`,

@@ -3,6 +3,7 @@ package recorder
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"runtime/debug"
 	"sync"
@@ -110,13 +111,12 @@ type WebmRecorder struct {
 	audioSeqTracker *SequenceTracker
 
 	// Frame statistics
-	corruptedFrameCount int
-	lastFrameSize       int
-	frameTimeout        time.Duration
-	frameStartTime      time.Time
-	maxFrameSize        int
-	vp8Tracker          VP8PartitionTracker
-	ivfWriter           *IVFWriter
+	lastFrameSize  int
+	frameTimeout   time.Duration
+	frameStartTime time.Time
+	maxFrameSize   int
+	vp8Tracker     VP8PartitionTracker
+	ivfWriter      *IVFWriter
 
 	// Stats tracking
 	stats        types.RecorderStats
@@ -152,7 +152,8 @@ func NewWebmRecorder(
 		lastKeyFrameTime:      time.Now(),
 		// TODO Make this configurable or remove the timeout altogether - prlanzarin
 		frameTimeout: time.Millisecond * 2000,
-		// maxFrameSize = 5MB (basically disabled for now)
+		// Far above any camera or screen-share frame, so it only drops a
+		// broken one. The samplebuilder VP8 assembler does not check it.
 		maxFrameSize:  10 * 1024 * 1024,
 		skipSignaled:  false,
 		hasAudio:      false,
@@ -210,7 +211,18 @@ func (r *WebmRecorder) GetStats() *types.RecorderStats {
 	r.m.Lock()
 	defer r.m.Unlock()
 
+	// The tracks' stats are copied: the averages below divide sums that the
+	// recording keeps adding to.
 	stats := r.stats
+	if r.stats.Audio != nil {
+		audio := *r.stats.Audio
+		stats.Audio = &audio
+	}
+	if r.stats.Video != nil {
+		video := *r.stats.Video
+		video.DiscardedFrames = maps.Clone(video.DiscardedFrames)
+		stats.Video = &video
+	}
 
 	if stats.Audio != nil {
 		stats.Audio.EndTime = time.Now().Unix()
@@ -263,6 +275,12 @@ func (r *WebmRecorder) PushVideo(p *rtp.Packet) {
 
 // PushVideoAt pushes p, which arrived at at.
 func (r *WebmRecorder) PushVideoAt(p *rtp.Packet, at time.Time) {
+	r.pushVideoAt(p, at, false)
+}
+
+// pushVideoAt pushes p, which arrived at at. afterPadding reports that only
+// padding came between p and the packet pushed before it.
+func (r *WebmRecorder) pushVideoAt(p *rtp.Packet, at time.Time, afterPadding bool) {
 	if !r.hasVideo || p == nil {
 		return
 	}
@@ -285,7 +303,7 @@ func (r *WebmRecorder) PushVideoAt(p *rtp.Packet, at time.Time) {
 	if !r.useCustomSampler {
 		r.pushVP8Builtin(p, at)
 	} else {
-		r.pushVP8Custom(p, at)
+		r.pushVP8Custom(p, at, afterPadding)
 	}
 }
 
@@ -684,6 +702,14 @@ func (r *WebmRecorder) trackRTPDiscontinuity(stats *types.BaseTrackStats, gap ui
 	if gap > stats.RTPDiscontInfo.MaxGap {
 		stats.RTPDiscontInfo.MaxGap = gap
 	}
+}
+
+// Locked. discard counts a video frame discarded for reason.
+func (r *WebmRecorder) discard(reason string) {
+	if r.stats.Video.DiscardedFrames == nil {
+		r.stats.Video.DiscardedFrames = map[string]int{}
+	}
+	r.stats.Video.DiscardedFrames[reason]++
 }
 
 func (r *WebmRecorder) trackFrameStats(stats *types.RecorderTrackStats, size int, isKeyFrame bool, duration time.Duration) {

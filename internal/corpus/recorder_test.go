@@ -48,7 +48,7 @@ func TestGeneratedTracesAreRecorded(t *testing.T) {
 	assert.Equal(t, 3, keys)
 	require.NotNil(t, stats.Video)
 	assert.Equal(t, 30, stats.Video.WrittenSamples)
-	assert.Zero(t, stats.Video.CorruptedFrames)
+	assert.Empty(t, stats.Video.DiscardedFrames)
 	require.NotNil(t, stats.Audio)
 	assert.Positive(t, stats.Audio.WrittenSamples)
 }

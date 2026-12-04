@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/types"
 	"github.com/pion/rtp"
 	log "github.com/sirupsen/logrus"
 )
@@ -31,8 +32,9 @@ type VideoSample struct {
 // videoFrame is one coded picture as the container stores it.
 type videoFrame struct {
 	// lost marks frames dropped in this place: decoding resumes at the
-	// next key frame. A lost frame holds nothing else.
+	// next key frame. A lost frame holds only err, the reason it was lost.
 	lost      bool
+	err       error
 	data      []byte
 	timestamp uint32
 	// keyFrame reports whether decoding can start at the frame.
@@ -63,10 +65,15 @@ var (
 // downtrack.
 var errCutFrame = errors.New("cut short")
 
+// errSequenceGap is a hole in a sample's sequence numbers. It is routine:
+// the jitter buffer releases only consecutive packets, so a hole in a
+// sample is padding it left out.
+var errSequenceGap = errors.New("sequence gap")
+
 // routineFrameError reports whether err is a loss LiveKit causes in normal
-// operation, which PushVideoSample logs at Debug.
+// operation, which the recorder logs at Debug.
 func routineFrameError(err error) bool {
-	return errors.Is(err, errUnusableKeyFrame) || errors.Is(err, errCutFrame)
+	return errors.Is(err, errUnusableKeyFrame) || errors.Is(err, errCutFrame) || errors.Is(err, errSequenceGap)
 }
 
 // refusedKeyFrame returns the kind of refused frame err wraps, or nil.
@@ -78,6 +85,17 @@ func refusedKeyFrame(err error) error {
 	}
 
 	return nil
+}
+
+func discardReason(err error) string {
+	switch {
+	case routineFrameError(err):
+		return types.DiscardRoutine
+	case refusedKeyFrame(err) != nil:
+		return types.DiscardInvalid
+	default:
+		return types.DiscardMalformed
+	}
 }
 
 // FormatFor returns Matroska if the recorder writes one of mimeTypes and
@@ -189,8 +207,10 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	if r.videoCodec.frames == nil {
 		r.m.Unlock()
 
-		for _, p := range s.Packets {
-			r.PushVideoAt(p.Packet, p.At)
+		// The jitter buffer leaves padding out of a sample. So only padding
+		// comes between its packets, and before the first when s.Follows.
+		for i, p := range s.Packets {
+			r.pushVideoAt(p.Packet, p.At, i > 0 || s.Follows)
 		}
 
 		return
@@ -225,6 +245,7 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	for _, f := range frames {
 		if f.lost {
 			r.hasKeyFrame, lost = false, true
+			r.discard(discardReason(f.err))
 
 			continue
 		}
@@ -286,6 +307,7 @@ func (r *WebmRecorder) writeVideoFrame(f videoFrame, ssrc uint32, at time.Time) 
 		log.WithField("session", r.ctx.Value("session")).
 			Logf(r.logLevel("too large"), "Discarding %s frame of %d bytes: the limit is %d",
 				r.videoCodec.MimeType, len(f.data), r.maxFrameSize)
+		r.discard(types.DiscardTooLarge)
 		r.hasKeyFrame = false
 		r.requestKeyframeUnlessDue(ssrc)
 

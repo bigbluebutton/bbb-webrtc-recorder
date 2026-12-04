@@ -440,14 +440,14 @@ func TestH264AccessUnitsMalformed(t *testing.T) {
 			units, err := h264AccessUnits(s.packets)
 			require.Error(t, err)
 			assert.ErrorContains(t, err, tt.want)
-			assert.Equal(t, []h264AccessUnit{first, {lost: true}, wantUnit(7000, after, s.seq-1, good1)}, units)
+			assert.Equal(t, []h264AccessUnit{first, {lost: true, err: err}, wantUnit(7000, after, s.seq-1, good1)}, units)
 
 			// At the end of the sample, the same unit is lost too.
 			s = (&h264TestSample{seq: 40}).add(1000, h264Packetize(good0, 300)...)
 			s.add(4000, tt.payloads...)
 			units, err = h264AccessUnits(s.packets)
 			assert.ErrorContains(t, err, tt.want)
-			assert.Equal(t, []h264AccessUnit{first, {lost: true}}, units)
+			assert.Equal(t, []h264AccessUnit{first, {lost: true, err: err}}, units)
 		})
 	}
 }
@@ -506,7 +506,7 @@ func TestH264AccessUnitsResumeAfterAFrameCutBetweenSlices(t *testing.T) {
 
 	units, err := h264AccessUnits(s.packets)
 	assert.ErrorIs(t, err, errCutFrame)
-	assert.Equal(t, []h264AccessUnit{{lost: true}, wantUnit(1001, first, s.seq-1, key)}, units)
+	assert.Equal(t, []h264AccessUnit{{lost: true, err: err}, wantUnit(1001, first, s.seq-1, key)}, units)
 }
 
 // The sample ends inside a frame, as when LiveKit pauses a downtrack: after
@@ -517,20 +517,20 @@ func TestH264AccessUnitsDropsAnUnmarkedUnitAtTheSampleEnd(t *testing.T) {
 	s := (&h264TestSample{seq: 10}).add(1000, testAU(t, 2)[:2]...).unmark()
 	units, err := h264AccessUnits(s.packets)
 	assert.ErrorIs(t, err, errCutFrame)
-	assert.Equal(t, []h264AccessUnit{{lost: true}}, units)
+	assert.Equal(t, []h264AccessUnit{{lost: true, err: err}}, units)
 
 	frag := fuA(testAU(t, 1)[2], 40)
 	require.Greater(t, len(frag), 2)
 	s = (&h264TestSample{seq: 10}).add(1000, frag[:2]...).unmark()
 	units, err = h264AccessUnits(s.packets)
 	assert.ErrorIs(t, err, errCutFrame)
-	assert.Equal(t, []h264AccessUnit{{lost: true}}, units)
+	assert.Equal(t, []h264AccessUnit{{lost: true, err: err}}, units)
 
 	s = (&h264TestSample{seq: 10}).add(1000, frag[:2]...)
 	units, err = h264AccessUnits(s.packets)
 	assert.ErrorContains(t, err, "FU-A not ended")
 	assert.NotErrorIs(t, err, errCutFrame)
-	assert.Equal(t, []h264AccessUnit{{lost: true}}, units)
+	assert.Equal(t, []h264AccessUnit{{lost: true, err: err}}, units)
 
 	ps := testAU(t, 0)[1:3]
 	s = (&h264TestSample{seq: 10}).add(1000, ps...).unmark()
@@ -556,7 +556,7 @@ func TestH264AccessUnitsCutInsideAnFUA(t *testing.T) {
 		units, err := h264AccessUnits(s.packets)
 		assert.ErrorContains(t, err, "open FU-A", name)
 		assert.ErrorIs(t, err, errCutFrame, name)
-		assert.Equal(t, []h264AccessUnit{{lost: true}, wantUnit(4000, first, s.seq-1, key)}, units, name)
+		assert.Equal(t, []h264AccessUnit{{lost: true, err: err}, wantUnit(4000, first, s.seq-1, key)}, units, name)
 	}
 
 	// After a sequence gap, the lost packets may hold the end of the FU-A.
@@ -565,7 +565,7 @@ func TestH264AccessUnitsCutInsideAnFUA(t *testing.T) {
 	units, err := h264AccessUnits(s.packets)
 	assert.ErrorContains(t, err, "sequence gap")
 	assert.NotErrorIs(t, err, errCutFrame)
-	assert.Equal(t, []h264AccessUnit{{lost: true}}, units)
+	assert.Equal(t, []h264AccessUnit{{lost: true, err: err}}, units)
 }
 
 func TestH264AccessUnitsReportsMalformedInputAfterACut(t *testing.T) {
@@ -575,7 +575,17 @@ func TestH264AccessUnitsReportsMalformedInputAfterACut(t *testing.T) {
 	units, err := h264AccessUnits(s.packets)
 	assert.ErrorContains(t, err, "type 25")
 	assert.NotErrorIs(t, err, errCutFrame)
-	assert.Equal(t, []h264AccessUnit{{lost: true}}, units)
+	assert.Equal(t, []h264AccessUnit{{lost: true, err: err}}, units)
+}
+
+func TestH264AccessUnitsReportsMalformedInputAfterAGap(t *testing.T) {
+	s := (&h264TestSample{seq: 10}).add(1000, testAU(t, 2)[:2]...).unmark().skip(1)
+	s.add(1001, []byte{0x19, 0x9a})
+
+	units, err := h264AccessUnits(s.packets)
+	assert.ErrorContains(t, err, "type 25")
+	assert.NotErrorIs(t, err, errSequenceGap)
+	assert.Equal(t, []h264AccessUnit{{lost: true, err: err}}, units)
 }
 
 func TestH264AccessUnitsSequenceGap(t *testing.T) {
@@ -592,7 +602,7 @@ func TestH264AccessUnitsSequenceGap(t *testing.T) {
 		units, err := h264AccessUnits(s.packets)
 		assert.ErrorContains(t, err, "sequence gap")
 		assert.Equal(t, []h264AccessUnit{
-			wantUnit(1000, 1, first-1, au0), {lost: true}, wantUnit(7000, third, s.seq-1, au2),
+			wantUnit(1000, 1, first-1, au0), {lost: true, err: err}, wantUnit(7000, third, s.seq-1, au2),
 		}, units)
 	})
 
@@ -610,7 +620,7 @@ func TestH264AccessUnitsSequenceGap(t *testing.T) {
 		assert.ErrorContains(t, err, "sequence gap")
 		assert.Equal(t, []h264AccessUnit{
 			wantUnit(1000, 1, first-1, au0), wantUnit(4000, first, second-1, au1),
-			{lost: true}, wantUnit(7000, third, s.seq-1, au2),
+			{lost: true, err: err}, wantUnit(7000, third, s.seq-1, au2),
 		}, units)
 	})
 
@@ -625,7 +635,7 @@ func TestH264AccessUnitsSequenceGap(t *testing.T) {
 		units, err := h264AccessUnits(s.packets)
 		assert.ErrorContains(t, err, "sequence gap")
 		assert.Equal(t, []h264AccessUnit{
-			wantUnit(1000, 1, first-1, au0), {lost: true}, wantUnit(7000, third, s.seq-1, au2),
+			wantUnit(1000, 1, first-1, au0), {lost: true, err: err}, wantUnit(7000, third, s.seq-1, au2),
 		}, units)
 	})
 
@@ -635,7 +645,7 @@ func TestH264AccessUnitsSequenceGap(t *testing.T) {
 		s.add(1000, h264Packetize(au0, 300)...)
 		units, err := h264AccessUnits(s.packets)
 		assert.ErrorContains(t, err, "sequence gap")
-		assert.Equal(t, []h264AccessUnit{{lost: true}, wantUnit(1000, first, s.seq-1, au0)}, units)
+		assert.Equal(t, []h264AccessUnit{{lost: true, err: err}, wantUnit(1000, first, s.seq-1, au0)}, units)
 	})
 
 	t.Run("wrap-around is no gap", func(t *testing.T) {
@@ -653,7 +663,7 @@ func TestH264AccessUnitsNilPacket(t *testing.T) {
 	assert.NotPanics(t, func() {
 		units, err := h264AccessUnits(packets)
 		assert.Error(t, err)
-		assert.Equal(t, []h264AccessUnit{{lost: true}}, units)
+		assert.Equal(t, []h264AccessUnit{{lost: true, err: err}}, units)
 	})
 }
 
@@ -853,7 +863,7 @@ func TestH264FramesLosesADeltaFrameWhoseSPSIsRefused(t *testing.T) {
 		frames, err := h264Frames(s.packets)
 		require.Len(t, frames, 3, name)
 		assert.True(t, frames[0].keyFrame, name)
-		assert.Equal(t, videoFrame{lost: true}, frames[1], name)
+		assert.Equal(t, videoFrame{lost: true, err: err}, frames[1], name)
 		assert.False(t, frames[2].lost, name)
 		assert.ErrorIs(t, err, tt.want, name)
 		assert.ErrorContains(t, err, "delta frame at timestamp 7000", name)
@@ -1048,7 +1058,8 @@ func fuzzH264Packets(t *testing.T, in []byte) {
 		if u.lost {
 			require.Error(t, err)
 			lost = true
-			assert.Equal(t, h264AccessUnit{lost: true}, u)
+			assert.Error(t, u.err)
+			assert.Equal(t, h264AccessUnit{lost: true, err: u.err}, u, "a lost unit holds only its error")
 			assert.False(t, i > 0 && units[i-1].lost, "two lost units in a row")
 
 			continue

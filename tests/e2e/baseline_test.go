@@ -11,14 +11,16 @@ import (
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/pubsub/events"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/types"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 const (
-	metricWrittenSamples = "recorder_written_samples_total"
-	metricPLIRequests    = "recorder_pli_requests_total"
+	metricWrittenSamples  = "recorder_written_samples_total"
+	metricPLIRequests     = "recorder_pli_requests_total"
+	metricDiscardedFrames = "recorder_discarded_frames_total"
 )
 
 // TestBaselineRecording records one camera and one microphone, one session per
@@ -166,6 +168,31 @@ func TestBaselineRecording(t *testing.T) {
 			// must match it.
 			assert.Equal(t, webm.Blocks, written, "%s %v", metricWrittenSamples, labels)
 			assert.Equal(t, out.PLIs["packet_drop"]+out.PLIs["direct_request"], plis, metricPLIRequests)
+
+			for _, s := range after {
+				if s.Labels["source"] != c.source {
+					continue
+				}
+				if kind, ok := s.Labels["kind"]; ok {
+					assert.Equal(t, string(c.kind), kind, "%s %v", s.Name, s.Labels)
+				} else {
+					assert.Equal(t, corpus.KindVideo, c.kind, "%s %v", s.Name, s.Labels)
+				}
+			}
+
+			if c.kind == corpus.KindVideo {
+				// LiveKit can send blank frames as the downtrack closes, so
+				// routine discards may count.
+				for _, reason := range types.DiscardReasons {
+					labels := map[string]string{"source": c.source, "reason": reason}
+					require.True(t, slices.ContainsFunc(after, func(s Sample) bool {
+						return s.Name == metricDiscardedFrames && labelsInclude(s.Labels, labels)
+					}), "%s %v", metricDiscardedFrames, labels)
+					if reason != types.DiscardRoutine {
+						assert.Zero(t, delta.Sum(metricDiscardedFrames, labels), "%s %v", metricDiscardedFrames, labels)
+					}
+				}
+			}
 		})
 	}
 }

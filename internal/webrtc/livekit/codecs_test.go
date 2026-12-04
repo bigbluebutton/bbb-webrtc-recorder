@@ -272,7 +272,7 @@ func TestCaptureMetricsLabelARedMicrophoneAudioRed(t *testing.T) {
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(appstats.PLIRequests, appstats.PacketLossBuffer, appstats.SampleDuration,
 		appstats.FrameSize, appstats.RTPDiscontinuities, appstats.VP8PictureIDDiscontinuities,
-		appstats.KeyframeCount, appstats.CorruptedFrames, appstats.WrittenSamples,
+		appstats.KeyframeCount, appstats.DiscardedFrames, appstats.WrittenSamples,
 		appstats.MediaClockInsertedGaps, appstats.MediaClockInsertedGapSeconds,
 		appstats.MediaClockRateRatio, appstats.MediaClockEndLag)
 	appstats.UpdateCaptureMetrics(stats)
@@ -292,5 +292,5 @@ func TestCaptureMetricsLabelARedMicrophoneAudioRed(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"audio/red"}, slices.Collect(maps.Keys(mimes)))
-	assert.Len(t, mimes["audio/red"], 12, "every series but the media clock's rate and lag")
+	assert.Len(t, mimes["audio/red"], 6, "every audio series but the media clock's rate and lag")
 }

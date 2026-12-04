@@ -3,7 +3,7 @@ package livekit
 import (
 	"os"
 	"path/filepath"
-	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,7 +16,6 @@ import (
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/utils"
 	"github.com/livekit/protocol/livekit"
 	lksdk "github.com/livekit/server-sdk-go/v2"
-	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -116,45 +115,37 @@ func TestReadTrackDropsH264FramesAfterALostFrameUntilAKeyFrame(t *testing.T) {
 	})
 }
 
-// LiveKit pauses a downtrack without RTX inside frame 20, after its first
-// slice. It sends padding with no payload at that frame's timestamp, then
-// resumes at the key frame 30 with no sequence gap.
+// In cutAtAPause, padding from 1.13.5-1.13.9 has a payload, so the
+// jitter-buffer sample runs on to frame 30, with a sequence gap where the
+// padding was. Padding from 1.13.10 has none and ends the sample at the cut
+// frame, which is then discarded for its missing marker.
 func TestReadTrackDropsAnH264FrameCutAtAPause(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h, rec := newH264LoopHarness(t)
-		var frames [][]trackRead
-		for _, r := range h264Reads(t, corpus.H264Options{FPS: 15, Frames: 45, KeyInterval: 15, Slices: 2}) {
-			n := len(frames)
-			switch {
-			case r.pkt == nil:
-			case n == 0 || r.pkt.Timestamp != frames[n-1][0].pkt.Timestamp:
-				frames = append(frames, []trackRead{r})
-			default:
-				frames[n-1] = append(frames[n-1], r)
-			}
-		}
-		require.Len(t, frames, 45)
+	for name, c := range map[string]struct {
+		payload int
+		// cause is in the error the frame is discarded with.
+		cause string
+	}{
+		"1.13.10 padding": {0, "no marker"},
+		"1.13.7 padding":  {255, "sequence gap"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				h, rec := newH264LoopHarness(t)
+				reads := cutAtAPause(t, h264Reads(t, corpus.H264Options{FPS: 15, Frames: 45, KeyInterval: 15, Slices: 2}), c.payload)
 
-		cut := frames[20][0]
-		cut.pkt.Marker = false
-		pad := &rtp.Packet{Header: cut.pkt.Header}
-		pad.Padding = true
-		pad.SequenceNumber++
-		reads := slices.Concat(slices.Concat(frames[:20]...), []trackRead{cut, {at: cut.at, pkt: pad}})
-		seq := pad.SequenceNumber
-		for _, r := range slices.Concat(frames[30:]...) {
-			seq++
-			r.pkt.SequenceNumber = seq
-			reads = append(reads, r)
-		}
+				discards := discardsLogged(func() { h.run(newFakeTrack(reads), h264Info) })
+				rec.Close()
 
-		h.run(newFakeTrack(reads), h264Info)
-		rec.Close()
-
-		keys, _ := h264Blocks(t, rec.GetFilePath())
-		require.Len(t, keys, 20+15, "frames 0-19, then from the key frame at 30")
-		assert.True(t, keys[20])
-	})
+				keys, _ := h264Blocks(t, rec.GetFilePath())
+				require.Len(t, keys, 20+15, "frames 0-19, then from the key frame at 30")
+				assert.True(t, keys[20])
+				require.Len(t, discards, 1)
+				assert.Contains(t, discards[0], c.cause)
+				assert.Equal(t, map[string]int{"routine": 1}, rec.GetStats().Video.DiscardedFrames)
+				assert.True(t, strings.HasPrefix(discards[0], "debug: "), "a frame LiveKit cuts is routine: %s", discards[0])
+			})
+		})
+	}
 }
 
 // h264Codecs maps the payload types of the codec change tests to codecs.

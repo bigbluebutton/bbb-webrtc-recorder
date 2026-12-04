@@ -1,6 +1,8 @@
 package recorder
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"time"
 
@@ -122,12 +124,12 @@ func (r *WebmRecorder) pushVP8Builtin(packet *rtp.Packet, at time.Time) {
 // e.g.: keyframe detection, continuity etc
 // That is intentional for now - I'm trying to figure out whether the assembly
 // itself is borking things rather than packet-by-packet cheking done there.
-func validateVP8Frame(frame []byte, frameInfo *VP8FrameInfo) (bool, string) {
+func validateVP8Frame(frame []byte, frameInfo *VP8FrameInfo) error {
 	// TODO review min frame len - matching with VP8 header size for now
 	minFrameLen := 10
 
 	if len(frame) < minFrameLen {
-		return false, "frame too small"
+		return errors.New("frame too small")
 	}
 
 	// VP8 frame starts with a header byte
@@ -137,7 +139,7 @@ func validateVP8Frame(frame []byte, frameInfo *VP8FrameInfo) (bool, string) {
 	if isKeyFrame {
 		// Keyframes  has to have at least a 10 byte block to be valid (RFC 6386#4)
 		if len(frame) < 10 {
-			return false, "keyframe too small"
+			return errors.New("keyframe too small")
 		}
 
 		// VP8 keyframe starts with 3 bytes frame tag, then dimensions (RFC 6386#9.1)
@@ -148,8 +150,14 @@ func validateVP8Frame(frame []byte, frameInfo *VP8FrameInfo) (bool, string) {
 		// Sanity check dimensions. Lower boundary is ok, upper boundary is
 		// arbitrary. It should be enough for any reasonable use.
 		// TODO review upper boundary later - prlanzarin
-		if width < 16 || width > 8192 || height < 16 || height > 8192 {
-			return false, fmt.Sprintf("invalid dimensions: %dx%d", width, height)
+		switch {
+		// Only a key frame with its start code can be LiveKit's blank frame.
+		case min(width, height) < 16 && !bytes.Equal(frame[3:6], []byte{0x9d, 0x01, 0x2a}):
+			return errors.New("key frame without its start code")
+		case min(width, height) < 16:
+			return fmt.Errorf("%w: %dx%d", errUnusableKeyFrame, width, height)
+		case max(width, height) > 8192:
+			return fmt.Errorf("%w: %dx%d", errOversizedKeyFrame, width, height)
 		}
 	}
 
@@ -157,12 +165,12 @@ func validateVP8Frame(frame []byte, frameInfo *VP8FrameInfo) (bool, string) {
 	if frameInfo != nil && len(frameInfo.packets) > 1 {
 		// If the frame claims to be a keyframe, the first byte of payload should indicate it
 		if frameInfo.isKeyFrame != isKeyFrame {
-			return false, fmt.Sprintf("keyframe flag inconsistency: %v vs %v",
+			return fmt.Errorf("keyframe flag inconsistency: %v vs %v",
 				frameInfo.isKeyFrame, isKeyFrame)
 		}
 	}
 
-	return true, ""
+	return nil
 }
 
 func IsVP8KeyFrame(packet *rtp.Packet) bool {
@@ -207,7 +215,7 @@ func GetVP8KFDimension(packet *rtp.Packet) (int, int) {
 	return width, height
 }
 
-func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
+func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time, afterPadding bool) {
 	if !r.hasVideo {
 		return
 	}
@@ -263,8 +271,17 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 	vp8Packet := codecs.VP8Packet{}
 
 	if _, err := vp8Packet.Unmarshal(p.Payload); err != nil {
-		log.WithField("session", r.ctx.Value("session")).
-			Debugf("Failed to unmarshal VP8 packet: seq=%d, err=%v", p.SequenceNumber, err)
+		logger := log.WithField("session", r.ctx.Value("session"))
+		// A frame skipped while the recording waits for a key frame is not
+		// counted.
+		if r.hasKeyFrame {
+			logger.Warnf("Discarding malformed VP8 frame: seq=%d: %v", p.SequenceNumber, err)
+			r.discard(types.DiscardMalformed)
+		} else {
+			logger.Debugf("Failed to unmarshal VP8 packet: seq=%d, err=%v", p.SequenceNumber, err)
+		}
+		r.currentFrame = nil
+		r.currentFrameInfo = nil
 		r.hasKeyFrame = false
 		r.RequestKeyframe()
 		return
@@ -304,11 +321,26 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 					len(r.currentFrameInfo.packets))
 			}
 
-			log.WithField("session", r.ctx.Value("session")).
-				Warnf("Discarding incomplete VP8 frame: packets=%v, size=%d, elapsed=%v, new_seq=%d",
-					logMsgPkts,
-					len(r.currentFrame),
-					time.Since(r.frameStartTime), p.SequenceNumber)
+			// The frame was cut (see errCutFrame) when p follows its last
+			// packet, or only padding came between them. Every packet with a
+			// payload pushed while a frame is open joins it or ends it, so the
+			// packet before p is that last one.
+			cut := afterPadding
+			if info := r.currentFrameInfo; info != nil && len(info.packets) > 0 {
+				cut = cut || p.SequenceNumber == info.packets[len(info.packets)-1]+1
+			}
+
+			if cut {
+				log.WithField("session", r.ctx.Value("session")).
+					Debugf("Discarding VP8 frame: %v, packets=%v, new_seq=%d", errCutFrame, logMsgPkts, p.SequenceNumber)
+				r.discard(types.DiscardRoutine)
+			} else {
+				log.WithField("session", r.ctx.Value("session")).
+					Warnf("Discarding incomplete VP8 frame: packets=%v, size=%d, elapsed=%v, new_seq=%d",
+						logMsgPkts,
+						len(r.currentFrame),
+						time.Since(r.frameStartTime), p.SequenceNumber)
+			}
 
 			r.currentFrame = nil
 			r.currentFrameInfo = nil
@@ -474,6 +506,7 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 				logMsgPkts,
 			)
 
+		r.discard(types.DiscardTooLarge)
 		r.currentFrame = nil
 		r.currentFrameInfo = nil
 		r.hasKeyFrame = false
@@ -518,7 +551,7 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 		r.trackFrameStats(r.stats.Video, len(r.currentFrame), keyFrame, time.Since(r.frameStartTime))
 	}
 
-	if valid, reason := validateVP8Frame(r.currentFrame, r.currentFrameInfo); !valid {
+	if err := validateVP8Frame(r.currentFrame, r.currentFrameInfo); err != nil {
 		var logMsgPkts = "unknown"
 
 		if r.currentFrameInfo != nil {
@@ -529,10 +562,15 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 			)
 		}
 
-		log.WithField("session", r.ctx.Value("session")).
-			Warnf("Discarding invalid VP8 frame: %s, packets=%v", reason, logMsgPkts)
+		reason := discardReason(err)
+		logger := log.WithField("session", r.ctx.Value("session"))
+		if reason == types.DiscardRoutine {
+			logger.Debugf("Discarding VP8 frame: %v, packets=%v", err, logMsgPkts)
+		} else {
+			logger.Warnf("Discarding %s VP8 frame: %v, packets=%v", reason, err, logMsgPkts)
+		}
 
-		r.corruptedFrameCount++
+		r.discard(reason)
 		r.currentFrame = nil
 		r.currentFrameInfo = nil
 		r.hasKeyFrame = false
@@ -553,7 +591,6 @@ func (r *WebmRecorder) pushVP8Custom(p *rtp.Packet, at time.Time) {
 	}
 
 	r.lastFrameSize = len(r.currentFrame)
-	r.corruptedFrameCount = 0 // Reset corruption counter on valid frame
 
 	frameSize := len(r.currentFrame)
 	log.WithField("session", r.ctx.Value("session")).

@@ -138,6 +138,133 @@ func TestUpdateCaptureMetricsMediaClock(t *testing.T) {
 	}
 }
 
+// captureSeries returns the capture series of source in registry, keyed by
+// family name and, where the family has them, its kind and reason labels. A
+// value is a counter's value or a histogram's sample count.
+func captureSeries(t *testing.T, registry *prometheus.Registry, source string) map[string]float64 {
+	t.Helper()
+
+	families, err := registry.Gather()
+	require.NoError(t, err)
+
+	got := map[string]float64{}
+	for _, family := range families {
+		for _, metric := range family.GetMetric() {
+			labels := map[string]string{}
+			for _, l := range metric.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+			if labels["source"] != source {
+				continue
+			}
+			key := family.GetName()
+			for _, name := range []string{"kind", "reason"} {
+				if value, ok := labels[name]; ok {
+					key += "{" + name + "=" + value + "}"
+				}
+			}
+			got[key] = metric.GetCounter().GetValue() + float64(metric.GetHistogram().GetSampleCount())
+		}
+	}
+
+	return got
+}
+
+func TestUpdateCaptureMetricsAddsVP8PictureIDsForVP8Only(t *testing.T) {
+	registry := useFreshRegistry(t)
+	RegisterMetrics()
+
+	const name = "recorder_vp8_picture_id_discontinuities_total"
+	track := func(source, kind, mime, pubMime string) *TrackStats {
+		return &TrackStats{Source: source, TrackKind: kind, MimeType: mime, PubMimeType: pubMime,
+			Buffer: &BufferStatsWrapper{}, RecorderTrackStats: &types.RecorderTrackStats{
+				VP8PicIDDiscontInfo: types.DiscontinuityInfo{Count: 2},
+			}}
+	}
+	vp8 := track("vp8-picture-ids-vp8", "video", "video/VP8", "video/VP8")
+	// A camera LiveKit sends in its VP8 backup codec.
+	backup := track("vp8-picture-ids-backup", "video", "video/VP8", "video/H264")
+	h264 := track("vp8-picture-ids-h264", "video", "video/H264", "video/H264")
+	mic := track("vp8-picture-ids-mic", "audio", "audio/opus", "audio/red")
+	before := captureSeries(t, registry, vp8.Source)[name]
+	beforeBackup := captureSeries(t, registry, backup.Source)[name]
+
+	UpdateCaptureMetrics(&CaptureStats{Tracks: map[string]*TrackStats{"a": vp8, "b": backup, "c": h264, "d": mic}})
+
+	assert.InDelta(t, before+2, captureSeries(t, registry, vp8.Source)[name], 0)
+	assert.InDelta(t, beforeBackup+2, captureSeries(t, registry, backup.Source)[name], 0)
+	assert.NotContains(t, captureSeries(t, registry, h264.Source), name)
+	assert.NotContains(t, captureSeries(t, registry, mic.Source), name)
+}
+
+func TestUpdateCaptureMetricsWritesEachSeriesForItsTrackKind(t *testing.T) {
+	registry := useFreshRegistry(t)
+	RegisterMetrics()
+
+	track := func(source, kind, mime string) *TrackStats {
+		return &TrackStats{Source: source, TrackKind: kind, MimeType: mime, PubMimeType: mime,
+			Adapter: &AdapterTrackStats{}, Buffer: &BufferStatsWrapper{PacketsPushed: 100},
+			RecorderTrackStats: &types.RecorderTrackStats{BaseTrackStats: types.BaseTrackStats{
+				AvgSampleDurationMs: 20, WrittenSamples: 50, RTPDiscontInfo: types.DiscontinuityInfo{Count: 3},
+			}}}
+	}
+	camera := track("kinds-camera", "video", "video/VP8")
+	mic := track("kinds-mic", "audio", "audio/opus")
+	beforeCamera := captureSeries(t, registry, camera.Source)
+	beforeMic := captureSeries(t, registry, mic.Source)
+
+	UpdateCaptureMetrics(&CaptureStats{Tracks: map[string]*TrackStats{"CAMERA": camera, "MICROPHONE": mic}})
+
+	added := func(before, after map[string]float64) map[string]float64 {
+		for key, value := range after {
+			after[key] = value - before[key]
+		}
+		return after
+	}
+	assert.Equal(t, map[string]float64{
+		"recorder_pli_requests_total":                        0,
+		"recorder_packet_loss_buffer_percentage{kind=video}": 1,
+		"recorder_sample_duration_ms{kind=video}":            1,
+		"recorder_frame_size_bytes{kind=video}":              1,
+		"recorder_rtp_discontinuities_total{kind=video}":     3,
+		"recorder_vp8_picture_id_discontinuities_total":      0,
+		"recorder_keyframes_total":                           0,
+		"recorder_written_samples_total{kind=video}":         50,
+		"recorder_discarded_frames_total{reason=routine}":    0,
+		"recorder_discarded_frames_total{reason=malformed}":  0,
+		"recorder_discarded_frames_total{reason=invalid}":    0,
+		"recorder_discarded_frames_total{reason=too_large}":  0,
+	}, added(beforeCamera, captureSeries(t, registry, camera.Source)))
+	assert.Equal(t, map[string]float64{
+		"recorder_packet_loss_buffer_percentage{kind=audio}": 1,
+		"recorder_sample_duration_ms{kind=audio}":            1,
+		"recorder_rtp_discontinuities_total{kind=audio}":     3,
+		"recorder_written_samples_total{kind=audio}":         50,
+	}, added(beforeMic, captureSeries(t, registry, mic.Source)))
+}
+
+func TestUpdateCaptureMetricsCountsDiscardedFramesByReason(t *testing.T) {
+	registry := useFreshRegistry(t)
+	RegisterMetrics()
+
+	const name = "recorder_discarded_frames_total"
+	camera := &TrackStats{Source: "discards-camera", TrackKind: "video", MimeType: "video/H264", PubMimeType: "video/H264",
+		Buffer: &BufferStatsWrapper{}, RecorderTrackStats: &types.RecorderTrackStats{
+			DiscardedFrames: map[string]int{"routine": 3, "malformed": 1},
+		}}
+	before := captureSeries(t, registry, camera.Source)
+
+	UpdateCaptureMetrics(&CaptureStats{Tracks: map[string]*TrackStats{"CAMERA": camera}})
+
+	after := captureSeries(t, registry, camera.Source)
+	assert.InDelta(t, 3, after[name+"{reason=routine}"]-before[name+"{reason=routine}"], 0)
+	assert.InDelta(t, 1, after[name+"{reason=malformed}"]-before[name+"{reason=malformed}"], 0)
+	for _, reason := range []string{"invalid", "too_large"} {
+		assert.Contains(t, after, name+"{reason="+reason+"}", "every reason, at 0 too")
+		assert.InDelta(t, 0, after[name+"{reason="+reason+"}"]-before[name+"{reason="+reason+"}"], 0)
+	}
+}
+
 func TestOnServerResponseCountsTheMediaStart(t *testing.T) {
 	count := func(method string) float64 {
 		var m dto.Metric
