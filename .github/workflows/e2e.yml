@@ -103,7 +103,7 @@ jobs:
     env:
       REDIS_SERVER_BIN: /usr/bin/redis-server
       E2E_RECORDER_RACE: ${{ matrix.race }}
-      # The H.264 scenarios' ffmpeg checks fail instead of skipping.
+      # The ffmpeg checks fail instead of skipping.
       E2E_FFMPEG_REQUIRED: '1'
     steps:
       - name: Check out the repo
@@ -151,8 +151,8 @@ jobs:
           sudo systemctl disable --now redis-server
           "$REDIS_SERVER_BIN" --version
 
-      # The H.264 scenarios decode and remux their recordings with ffmpeg,
-      # as BBB's processing does.
+      # The ffmpeg checks decode and remux recordings, as BBB's processing
+      # does.
       - name: Install ffmpeg
         run: |
           sudo apt-get install -y --no-install-recommends ffmpeg

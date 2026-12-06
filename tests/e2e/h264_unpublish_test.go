@@ -20,7 +20,7 @@ import (
 // on track_unpublished. The blank frames must stay out of the file, which
 // must hold only the clip's pictures.
 func TestH264UnpublishWritesNoBlankFrames(t *testing.T) {
-	const frameInterval = time.Second / h264ClipFPS
+	const frameInterval = time.Second / clipFPS
 
 	r := runUnpublish(t, func(pub *Publisher) *PubTrack {
 		return pub.PublishH264(TrackOptions{Name: "camera", Schedule: h264ClipSchedule(t), KeyframeFromSchedule: true})

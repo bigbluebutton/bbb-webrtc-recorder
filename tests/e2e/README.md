@@ -24,7 +24,7 @@ For each test, the harness:
   Its generated config turns on Prometheus, trace capture (header mode) and
   the stats file, and gives it its own recordings directory;
 - publishes VP8, H.264, VP9 and Opus tracks from `internal/corpus` generator
-  schedules, or a real H.264 clip, in real time. The publisher answers each PLI with a key frame after a set
+  schedules, or a real H.264 or VP9 clip, in real time. The publisher answers each PLI with a key frame after a set
   delay, paced over a set spread, and can withhold packets (loss nothing
   repairs) or pause whole frames.
 
@@ -47,6 +47,7 @@ those frames had one.
 | `TestH264UnrepairedLossRequestsKeyframe` | **H.264 loss that nothing repairs.** `TestUnrepairedLossRequestsKeyframe`'s scenario on an H.264 camera, with its checks. Each frame is one slice of 8 FU-A fragments, and the third is withheld. The file must skip the frames from the lossy one to the PLI's key frame, and resume at that key frame. |
 | `TestVP9UnrepairedLossRequestsKeyframe` | **VP9 loss that nothing repairs.** `TestUnrepairedLossRequestsKeyframe`'s scenario on a VP9 camera, with its checks. One picture, of 8 packets, loses its third. The file must skip the pictures from that one to the PLI's key picture, and resume at that key picture. |
 | `TestH264ClipDecodes` | **H.264 decode.** A real x264 clip (see [The H.264 clip](#the-h264-clip)), packetized with pion's `H264Payloader` at a 300-byte MTU so that every slice goes as FU-A fragments, records for 6 s. The publisher answers a PLI with the clip's next key frame. The file must pass the oracle's checks and hold every frame sent from its first block to its last. `ffmpeg -v error -xerror -err_detect explode -i <file> -fps_mode vfr -f null -`, with `-vsync vfr` for ffmpeg before 5.1, must exit 0 and print nothing, so ffmpeg may not conceal a frame. ffprobe must decode one frame per block. Each picture ffmpeg decodes from the file must be the clip's next one, compared through `-f framemd5`. `ffmpeg -i <file> -c copy`, as BBB's archive step runs it, must give a Matroska file with the recording's duration. |
+| `TestVP9ClipDecodes` | **VP9 decode.** `TestH264ClipDecodes`'s scenario on a real libvpx clip (see [The VP9 clip](#the-vp9-clip)), packetized with pion's `VP9Payloader`, with its checks. The picture comparison finds a damaged frame, for which ffmpeg may report no error. The file is remuxed to WebM. |
 | `TestH264UnpublishWritesNoBlankFrames` | **H.264 unpublish.** The H.264 clip records for 3 s, until its publisher stops sharing the camera. LiveKit sends the recorder's downtrack blank 2x2 key frames as it closes it, and the driver stops the session 500 ms later, as the SFU does on `track_unpublished`. The trace must hold blank frames. The file must pass the oracle's H.264 checks and the ffmpeg checks of `TestH264ClipDecodes`, the picture comparison included, so it holds none of them. |
 | `TestVP9UnpublishWritesEveryFrame` | **VP9 unpublish.** A tagged VP9 camera records for 3 s, until its publisher stops sharing it, as in `TestH264UnpublishWritesNoBlankFrames`. The file must pass the oracle's VP9 checks, and each block must hold the frame after the previous block's. At most one frame read, which the unpublish cut short, may be missing. |
 | `TestPacedKeyframesNoLoop` | **Paced key frames.** A 3.4 fps camera whose key frames are paced over 664 ms, plus one lost packet. Key-frame requests must stay bounded (no keyframe loop) and frames must keep being written. |
@@ -256,7 +257,7 @@ recorder/recordings/<room>/<trackSID>-<session>.{webm,mkv}      # .mkv holds H.2
                           /<trackSID>-<session>.<trackSID>.trace.ndjson.gz
                           /<trackSID>-<session>-stats.json
                           /<trackSID>-<session>.summary.json
-                          /<trackSID>-<session>.archive.mkv              # the ffmpeg checks' remux
+                          /<trackSID>-<session>.archive.{webm,mkv}       # the ffmpeg checks' remux
 ```
 
 A test run takes a few hundred KB, `TestBrowserH264ScreenShare` about 6 MB.
@@ -276,7 +277,20 @@ ffmpeg -f lavfi -i testsrc=size=640x360:rate=15 -t 4 -c:v libx264 \
 
 x264 output differs from run to run, so a new clip has other bytes. The
 tests depend only on its profile, size, frame count and IDR interval, and
-on each slice being over `h264ClipMTU` bytes.
+on each slice being over `clipMTU` bytes.
+
+### The VP9 clip
+
+`testdata/vp9-640x360-15fps.ivf` is 4 s of libvpx output: 640x360 at 15 fps,
+profile 0. A key frame comes every 15 frames. At `clipMTU`, key frames take
+several packets, and most other frames one. ffmpeg 4.2.7 made it, with
+options that leave out hidden frames:
+
+```sh
+ffmpeg -f lavfi -i testsrc=size=640x360:rate=15 -t 4 -c:v libvpx-vp9 \
+  -pix_fmt yuv420p -deadline realtime -cpu-used 5 \
+  -lag-in-frames 0 -auto-alt-ref 0 -g 15 -b:v 60k -f ivf vp9-640x360-15fps.ivf
+```
 
 ### The NACK scenario (root)
 
