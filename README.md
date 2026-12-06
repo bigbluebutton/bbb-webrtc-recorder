@@ -130,11 +130,12 @@ systemctl status redis
 |---|---|---|---|
 | Audio | Opus | mediasoup, LiveKit | WebM or Matroska, as the session's video |
 | Video | VP8 | mediasoup, LiveKit | WebM (`.webm`); Matroska (`.mkv`) with an H.264 backup |
+| Video | VP9 | LiveKit | WebM (`.webm`); Matroska (`.mkv`) with an H.264 backup |
 | Video | H.264 | LiveKit | Matroska (`.mkv`) |
 
 The recorder picks the file format, and so the extension, when the session starts. A LiveKit session is Matroska
 when a requested publication lists H.264, as primary or backup, and WebM otherwise (see `startRecordingResponse`
-below). Matroska holds H.264 and VP8 alike. A microphone published with RED, as BBB's client does, is recorded as
+below). Matroska holds all three video codecs. A microphone published with RED, as BBB's client does, is recorded as
 Opus: LiveKit sends the recorder the Opus inside it.
 
 An H.264 track is written as `V_MPEG4/ISO/AVC`. Its `CodecPrivate` comes from the first key frame's SPS and PPS,

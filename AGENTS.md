@@ -88,6 +88,7 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 - **`internal/webrtc/recorder/webm.go`** - writer state, Opus through jech/samplebuilder, keyframe requests, stats. `vp8.go` holds both VP8 assemblers: the custom one (`recorder.useCustomSampler`, default on) and jech/samplebuilder
 - **`internal/webrtc/recorder/codec.go`** - codec registry (`CodecFor`), one `Codec` per codec the recorder writes, with whether WebM may hold it; the track buffer reads its depacketizer and key-frame test. A codec with a `frames` function takes samples. `frames.go` is the writer they share: key-frame gating, PTS from RTP ticks, opening the file once. `container.go` writes the file header and picks the DocType
 - **`internal/webrtc/recorder/h264.go`**, **`h264_sps.go`** - H.264 access units from a sample (single NAL, STAP-A, FU-A), written as AVCC with SPS and PPS in band. Also the key-frame rule (an IDR with its own SPS and PPS, at least 16x16), the SPS size parser and the avcC CodecPrivate
+- **`internal/webrtc/recorder/vp9.go`**, **`vp9_header.go`**, **`vp9_superframe.go`** - VP9 pictures from a sample, the frame header parser, and the block for a picture. A picture of several spatial layers is written as one superframe that shows only its last shown frame. Where hiding the others could change how it decodes, the picture is refused
 - **`internal/webrtc/utils/mediaclock.go`** - per-track `MediaClock`: moves a LiveKit microphone's RTP timestamps forward by the media time its sender loses, by arrival times capped by the sender reports (`livekit.audioClockSync`), so the WebM keeps the wall clock. The read loop applies it before the jitter buffer; trace and RTP dump keep the sender's timestamps
 - **`internal/webrtc/livekit/trackbuffer.go`** - per-track jitter buffer around media-sdk's `jitter`: early keyframe request when a gap stays open, duplicate filtering, padding handling. A sample is marked `follows` when every packet between it and the previous sample arrived and was padding or empty. `capture.go` is the opt-in `livekit.traceCapture`
 - **`third_party/media-sdk/`** - vendored media-sdk `jitter` with local fixes (`go.mod` `replace`; changes listed in `third_party/README.md`)
@@ -106,7 +107,7 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 
 ### Supported Codecs
 
-Opus (audio); VP8 and, for LiveKit only, H.264 (video). The IVF copy is VP8 only.
+Opus (audio); VP8 and, for LiveKit only, H.264 and VP9 (video). The IVF copy is VP8 only.
 
 The recorder adds the file extension, and ignores a trailing `.webm`/`.mkv` in `startRecording.fileName`. A LiveKit session is Matroska (`.mkv`) when a requested publication lists a registered codec whose `Codec.WebM` is false, primary or backup. A RED microphone counts as Opus. Other sessions, mediasoup ones included, are WebM (`.webm`).
 

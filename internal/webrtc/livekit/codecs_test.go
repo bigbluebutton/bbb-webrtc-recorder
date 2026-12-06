@@ -68,6 +68,20 @@ func TestRecordingCodecsPickTheFormatFromTheBackupsToo(t *testing.T) {
 			format: recorder.FormatMKV, codecs: []string{"video/h264"},
 		},
 		{
+			name: "VP9 with a VP8 backup",
+			info: &livekit.TrackInfo{MimeType: "video/VP9", Codecs: []*livekit.SimulcastCodecInfo{
+				{MimeType: "video/VP9"}, {MimeType: "video/VP8"},
+			}},
+			format: recorder.FormatWebM, codecs: []string{"video/vp9"},
+		},
+		{
+			name: "VP9 with an H.264 backup",
+			info: &livekit.TrackInfo{MimeType: "video/VP9", Codecs: []*livekit.SimulcastCodecInfo{
+				{MimeType: "video/VP9"}, {MimeType: "video/H264"},
+			}},
+			format: recorder.FormatMKV, codecs: []string{"video/vp9"},
+		},
+		{
 			name: "VP8 with an H.265 backup",
 			info: &livekit.TrackInfo{MimeType: "video/VP8", Codecs: []*livekit.SimulcastCodecInfo{
 				{MimeType: "video/VP8"}, {MimeType: "video/H265"},
@@ -222,6 +236,7 @@ func TestSubscribeToTracksFailsOnAPrimaryTheRecorderCannotWrite(t *testing.T) {
 		{"AV1 with a VP8 backup", camera("video/AV1", "video/VP8"), nil},
 		{"VP8", camera("video/VP8"), []string{"audio/opus", "video/vp8"}},
 		{"VP8 with an AV1 backup", camera("video/VP8", "video/AV1"), []string{"audio/opus", "video/vp8"}},
+		{"VP9", camera("video/VP9"), []string{"audio/opus", "video/vp9"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			trackIDs := []string{"TR_mic", "TR_camera"}
@@ -260,6 +275,7 @@ func TestGetStatsSpellsTheCodecAsLiveKitDoes(t *testing.T) {
 	}{
 		{"VP8 camera", camera("video/VP8"), recorder.CodecVP8, "video/VP8"},
 		{"H.264 camera", camera("video/H264"), recorder.CodecH264, "video/H264"},
+		{"VP9 camera", camera("video/VP9"), recorder.CodecVP9, "video/VP9"},
 		{"H.264 camera sent in its VP8 backup", camera("video/H264"), recorder.CodecVP8, "video/VP8"},
 		{
 			"RED microphone",
