@@ -137,11 +137,18 @@ func checkCodecBaseline(t *testing.T, mime, ext string, publish func(*Publisher,
 
 	p, _ := checkPlacement(ctx, t, s.Driver, "camera", rec, frameSends(cam), stop, recorder.MaxVideoStep)
 
-	// With nothing lost, each block holds the frame after the one before
-	// it. The PTS gap bound alone passes a file that misses one frame.
+	assertEveryFrame(t, p.Blocks)
+}
+
+// assertEveryFrame checks that each block holds the frame after the one
+// before it, as it must with nothing lost. A PTS gap bound alone passes a
+// file that misses one frame.
+func assertEveryFrame(t *testing.T, blocks []taggedBlock) {
+	t.Helper()
+
 	var breaks []string
-	for i := 1; i < len(p.Blocks); i++ {
-		if prev, cur := p.Blocks[i-1].Frame, p.Blocks[i].Frame; cur != prev+1 {
+	for i := 1; i < len(blocks); i++ {
+		if prev, cur := blocks[i-1].Frame, blocks[i].Frame; cur != prev+1 {
 			breaks = append(breaks, fmt.Sprintf("frame %d after frame %d", cur, prev))
 		}
 	}

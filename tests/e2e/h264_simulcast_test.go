@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
-	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/livekit/protocol/livekit"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,12 +42,19 @@ func TestH264SimulcastMediaTimestampsPlaceEachFrame(t *testing.T) {
 		)
 	})
 
-	out := ReadOutput(t, r.Rec, r.Cam.SID)
-	mkv := out.WebM
-	t.Logf("mkv: blocks=%d h264Keyframes=%d size=%dx%d pts=[%d,%d] maxGap=%dms; trace: frames=%d plis=%v",
-		mkv.Blocks, mkv.H264Keyframes, mkv.Width, mkv.Height, mkv.FirstPTS, mkv.LastPTS, mkv.MaxGapMs, out.ReadFrames, out.PLIs)
+	checkSimulcastTrack(t, r)
+}
 
-	require.Equal(t, oracle.CodecH264, mkv.Codec)
-	assert.NoError(t, mkv.CheckH264())
-	assert.NoError(t, mkv.CheckMonotonic())
+// checkSimulcastTrack checks r's camera file with the oracle's checks of its
+// codec, H.264 or VP9.
+func checkSimulcastTrack(t *testing.T, r *simulcastRun) {
+	t.Helper()
+
+	out := ReadOutput(t, r.Rec, r.Cam.SID)
+	webm := out.WebM
+	t.Logf("%s: blocks=%d keyFrames=%d size=%dx%d pts=[%d,%d] maxGap=%dms; trace: frames=%d plis=%v",
+		r.Cam.codec, webm.Blocks, codecKeyFrames(t, webm), webm.Width, webm.Height, webm.FirstPTS, webm.LastPTS, webm.MaxGapMs, out.ReadFrames, out.PLIs)
+
+	checkTrackCodec(t, r.Cam.codec, webm)
+	assert.NoError(t, webm.CheckMonotonic())
 }

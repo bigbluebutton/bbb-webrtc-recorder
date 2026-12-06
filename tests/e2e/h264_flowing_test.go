@@ -8,10 +8,8 @@ import (
 	"time"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
-	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/recorder"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestH264FlowingFollowsFirstMedia is TestFlowingFollowsFirstMedia on an
@@ -24,9 +22,17 @@ import (
 // key frame sent for the PLI, and the recorder must ask for no other. Each
 // block must play where its frame was sent.
 func TestH264FlowingFollowsFirstMedia(t *testing.T) {
+	checkCodecFlowing(t, (*Publisher).PublishH264, h264Camera)
+}
+
+// checkCodecFlowing checks what TestH264FlowingFollowsFirstMedia says, for
+// the camera that publish publishes.
+func checkCodecFlowing(t *testing.T, publish func(*Publisher, TrackOptions) *PubTrack,
+	camera func(*testing.T, float64, time.Duration) *corpus.Trace,
+) {
 	r := runFlowing(t, func(pub *Publisher) *PubTrack {
-		return pub.PublishH264(TrackOptions{
-			Name: "camera", Schedule: h264Camera(t, flowingCameraFPS, 30*time.Second),
+		return publish(pub, TrackOptions{
+			Name: "camera", Schedule: camera(t, flowingCameraFPS, 30*time.Second),
 			KeyframeDelay: flowingKeyframeDelay, TagFrames: true,
 		})
 	})
@@ -38,11 +44,10 @@ func TestH264FlowingFollowsFirstMedia(t *testing.T) {
 		}
 	}
 
-	mkv := r.Out.WebM
-	t.Logf("padding with a payload: %d of %d; blocks=%d plis=%v", padded, r.Out.PadPackets, mkv.Blocks, r.Out.PLIs)
+	webm := r.Out.WebM
+	t.Logf("padding with a payload: %d of %d; blocks=%d plis=%v", padded, r.Out.PadPackets, webm.Blocks, r.Out.PLIs)
 
-	require.Equal(t, oracle.CodecH264, mkv.Codec)
-	assert.NoError(t, mkv.CheckH264())
+	checkTrackCodec(t, r.Cam.codec, webm)
 	assert.Empty(t, r.Out.PLIs, "recorder keyframe requests")
 
 	p, ok := checkPlacement(t.Context(), t, r.Stack.Driver, "camera", r.Rec, frameSends(r.Cam), r.Stopped, recorder.MaxVideoStep)

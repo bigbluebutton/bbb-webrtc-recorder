@@ -235,6 +235,13 @@ func (p *Publisher) PublishH264Simulcast(name string, layers ...TrackOptions) []
 	return p.publishSimulcast(h264Capability, name, layers)
 }
 
+// PublishVP9Simulcast is PublishVP8Simulcast for VP9 layers.
+func (p *Publisher) PublishVP9Simulcast(name string, layers ...TrackOptions) []*PubTrack {
+	p.t.Helper()
+
+	return p.publishSimulcast(vp9Capability, name, layers)
+}
+
 func (p *Publisher) publishSimulcast(c webrtc.RTPCodecCapability, name string, layers []TrackOptions) []*PubTrack {
 	t := p.t
 	t.Helper()

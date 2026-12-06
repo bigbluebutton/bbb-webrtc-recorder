@@ -26,6 +26,14 @@ import (
 // payload type read. A new recording of the track, as bbb-webrtc-sfu starts
 // after closed, must record VP8.
 func TestH264CodecRegressionStopsAsClosed(t *testing.T) {
+	checkCodecRegression(t, h264Capability, h264Camera)
+}
+
+// checkCodecRegression checks what TestH264CodecRegressionStopsAsClosed says,
+// for a camera whose main codec is primary.
+func checkCodecRegression(t *testing.T, primary webrtc.RTPCodecCapability,
+	camera func(*testing.T, float64, time.Duration) *corpus.Trace,
+) {
 	const (
 		fps = 15
 		// LiveKit regresses the camera within a second of the subscriber
@@ -35,7 +43,7 @@ func TestH264CodecRegressionStopsAsClosed(t *testing.T) {
 	)
 
 	s := NewStack(t, StackOptions{})
-	room := "e2e-h264-regression-" + uuid.NewString()[:8]
+	room := "e2e-regression-" + uuid.NewString()[:8]
 	pub := s.NewPublisher(room, "e2e-publisher")
 
 	vp8, err := corpus.GenerateVP8(corpus.VP8Options{FPS: fps, Duration: 30 * time.Second, Width: 640, Height: 360})
@@ -43,9 +51,9 @@ func TestH264CodecRegressionStopsAsClosed(t *testing.T) {
 
 	o := TrackOptions{Name: "camera", Source: livekit.TrackSource_CAMERA, Width: 640, Height: 360}
 	primO, backO := o, o
-	primO.Schedule = h264Camera(t, fps, 30*time.Second)
+	primO.Schedule = camera(t, fps, 30*time.Second)
 	backO.Schedule = vp8
-	prim := newPubTrack(t, h264Capability, corpus.KindVideo, primO)
+	prim := newPubTrack(t, primary, corpus.KindVideo, primO)
 	back := newPubTrack(t, vp8Capability, corpus.KindVideo, backO)
 
 	// The default backup codec policy, PREFER_REGRESSION, as livekit-client
@@ -105,9 +113,8 @@ func TestH264CodecRegressionStopsAsClosed(t *testing.T) {
 	}
 	assert.Len(t, types, 1, "media payload types read")
 	assertTraceEnded(t, "first recording", out)
-	require.Equal(t, oracle.CodecH264, out.WebM.Codec)
-	assert.NoError(t, out.WebM.CheckH264())
-	assert.Positive(t, out.WebM.H264Keyframes, "H.264 key frames written")
+	checkTrackCodec(t, prim.codec, out.WebM)
+	assert.Positive(t, codecKeyFrames(t, out.WebM), "%s key frames written", primary.MimeType)
 
 	rec2 := record(ctx, t, s, room, prim.SID)
 	time.Sleep(recordFor)
