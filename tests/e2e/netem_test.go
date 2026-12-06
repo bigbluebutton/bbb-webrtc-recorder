@@ -722,7 +722,8 @@ func runNACKScenario(t *testing.T, plan netemPlan, recordFor time.Duration, code
 		err   error
 	)
 	publish := pub.PublishVP8
-	if codec == corpus.CodecH264 {
+	switch codec {
+	case corpus.CodecH264:
 		// The VP8 schedule's packets per frame: a key frame is a STAP-A and
 		// three FU-A fragments, a delta frame two fragments.
 		publish = pub.PublishH264
@@ -730,8 +731,13 @@ func runNACKScenario(t *testing.T, plan netemPlan, recordFor time.Duration, code
 			FPS: nackCameraFPS, Duration: recordFor + 30*time.Second, SpreadUs: 2000,
 			KeySlicePackets: 3, DeltaSlicePackets: 2,
 		})
-	} else {
+	case corpus.CodecVP9:
+		publish = pub.PublishVP9
+		video, err = corpus.GenerateVP9(corpus.VP9Options{FPS: nackCameraFPS, Duration: recordFor + 30*time.Second, SpreadUs: 2000})
+	case "", corpus.CodecVP8:
 		video, err = corpus.GenerateVP8(corpus.VP8Options{FPS: nackCameraFPS, Duration: recordFor + 30*time.Second, SpreadUs: 2000})
+	default:
+		require.FailNow(t, "no NACK schedule", "codec %q", codec)
 	}
 	require.NoError(t, err)
 
