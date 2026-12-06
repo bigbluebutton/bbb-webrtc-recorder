@@ -76,6 +76,17 @@ func routineFrameError(err error) bool {
 	return errors.Is(err, errUnusableKeyFrame) || errors.Is(err, errCutFrame) || errors.Is(err, errSequenceGap)
 }
 
+// lossToReport returns which of two losses to report: the first, unless it
+// is nil or only the second is not routine. After a layer switch, the cut
+// frame must not hide the new layer's refused key frame.
+func lossToReport(first, second error) error {
+	if first == nil || routineFrameError(first) && !routineFrameError(second) {
+		return second
+	}
+
+	return first
+}
+
 // refusedKeyFrame returns the kind of refused frame err wraps, or nil.
 func refusedKeyFrame(err error) error {
 	for _, kind := range []error{errOversizedKeyFrame, errUnreadableKeyFrame, errPixelFormat, errAvcCKeyFrame} {

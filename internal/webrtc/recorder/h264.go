@@ -78,15 +78,11 @@ func h264AccessUnits(packets []*rtp.Packet) ([]h264AccessUnit, error) {
 		skipTS   uint32
 	)
 	lose := func(err error) {
-		// Malformed input wins over a routine loss, which is only logged at
-		// Debug.
-		if firstErr == nil || routineFrameError(firstErr) && !routineFrameError(err) {
-			firstErr = err
-		}
+		firstErr = lossToReport(firstErr, err)
 		if n := len(units); n == 0 || !units[n-1].lost {
 			units = append(units, h264AccessUnit{lost: true, err: err})
-		} else if routineFrameError(units[n-1].err) && !routineFrameError(err) {
-			units[n-1].err = err
+		} else {
+			units[n-1].err = lossToReport(units[n-1].err, err)
 		}
 		open = false
 	}
@@ -458,11 +454,7 @@ func h264Frames(packets []*rtp.Packet) ([]videoFrame, error) {
 	frames := make([]videoFrame, 0, len(units))
 	refuse := func(unitErr error) {
 		frames = append(frames, videoFrame{lost: true, err: unitErr})
-		// After a layer switch, the cut frame must not hide the new layer's
-		// refused key frame.
-		if err == nil || routineFrameError(err) && !routineFrameError(unitErr) {
-			err = unitErr
-		}
+		err = lossToReport(err, unitErr)
 	}
 	for _, u := range units {
 		switch {
