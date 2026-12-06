@@ -664,7 +664,10 @@ func seeds() []seed {
 		out = append(out, seed{name: "c18-mic-clock-gap-at-start", class: "18", tracks: []*corpus.Trace{t}})
 	}
 
-	return append(out, h264Seeds(next)...)
+	out = append(out, h264Seeds(next)...)
+	out = append(out, vp9Seeds(next)...)
+
+	return out
 }
 
 func main() {

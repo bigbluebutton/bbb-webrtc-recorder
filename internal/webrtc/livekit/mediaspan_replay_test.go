@@ -64,14 +64,14 @@ func mediaSpanViolations(r replayResult, traces []*corpus.Trace, startUs *float6
 		}
 
 		firstUs = r.audioLag.StartAtUs
-	case track.Codec == oracle.CodecVP8, track.Codec == oracle.CodecH264:
+	case track.Codec == oracle.CodecVP8, track.Codec == oracle.CodecH264, track.Codec == oracle.CodecVP9:
 		if r.videoPlace == nil || r.videoPlaceErr != nil {
 			return append(v, fmt.Sprintf("no video placement: %v", r.videoPlaceErr))
 		}
 
 		firstUs = r.videoPlace.IdealStartUs
 	default:
-		return v
+		return append(v, fmt.Sprintf("no expected start for a track in %s", track.Codec))
 	}
 
 	want := r.readStart.Add(time.Duration(firstUs * float64(time.Microsecond)))

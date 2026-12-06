@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "20 s clean VP9 camera, 640x360 at 30 fps in one spatial layer, with 1% shallow reordering, recorded to WebM through the frames path. A key picture comes every 2 s. 0 requests, every picture written as it was sent, key flags on the 10 key pictures, no duplicate or backward PTS. RED when a picture of one frame is written as a superframe, or without the data of its last packet.",
+  "traces": [
+    "vp9-baseline.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 600,
+    "max": 600
+  },
+  "packetsWritten": {
+    "min": 1250,
+    "max": 1250
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 10,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [640, 360]
+  }
+}

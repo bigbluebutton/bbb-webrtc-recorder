@@ -492,6 +492,22 @@
     "packetsLost": 0,
     "packetsDropped": 0
   },
+  "vp9-baseline": {
+    "file": "33cb21c47576a11d06d030f0c62931b1af0ba5b7722f7023e91e77a2112274e7",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 1250,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-svc-baseline": {
+    "file": "3e91b66ad9fb0c3343a50c364e343f1c3fca18fe5e67f0cd80f8741bfe99bb8b",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 726,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
   "wrap-dup-probe": {
     "file": "137297aafc3a52782fc8214324225858d845a92f141697c40a6d5e69e408209e",
     "bufferRequestsUs": [],
