@@ -175,15 +175,17 @@ func readFrames(t *testing.T, tr *corpus.Trace) []*readFrame {
 		}
 
 		for _, p := range ps {
-			if tr.Header.Codec != corpus.CodecVP8 {
-				f.Data = append(f.Data, p.pay...)
-				continue
+			data := p.pay
+			var err error
+			switch tr.Header.Codec {
+			case corpus.CodecOpus:
+			case corpus.CodecVP8:
+				data, err = (&codecs.VP8Packet{}).Unmarshal(p.pay)
+			default:
+				require.FailNow(t, "no depacketizer", "codec %q", tr.Header.Codec)
 			}
-
-			var vp8 codecs.VP8Packet
-			_, err := vp8.Unmarshal(p.pay)
 			require.NoError(t, err)
-			f.Data = append(f.Data, vp8.Payload...)
+			f.Data = append(f.Data, data...)
 		}
 	}
 

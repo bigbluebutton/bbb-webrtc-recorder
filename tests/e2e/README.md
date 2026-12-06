@@ -23,7 +23,7 @@ For each test, the harness:
 - starts the recorder, built once per run from `./cmd/bbb-webrtc-recorder`.
   Its generated config turns on Prometheus, trace capture (header mode) and
   the stats file, and gives it its own recordings directory;
-- publishes VP8, H.264 and Opus tracks from `internal/corpus` generator
+- publishes VP8, H.264, VP9 and Opus tracks from `internal/corpus` generator
   schedules, or a real H.264 clip, in real time. The publisher answers each PLI with a key frame after a set
   delay, paced over a set spread, and can withhold packets (loss nothing
   repairs) or pause whole frames.
@@ -41,7 +41,8 @@ those frames had one.
 |---|---|
 | `TestBaselineRecording` | **Baseline.** A camera and a microphone, one session per track, about 10 s on a clean path. It checks the frame counts against what was sent and the PTS (increasing, no duplicates, gaps bounded), that the trace and the metrics agree, and that the recorder asks for no key frames. Each track's metric series must carry its kind, and no camera frame may be discarded as malformed, invalid or too large. |
 | `TestH264BaselineRecording` | **H.264 baseline.** A synthetic H.264 camera, two slices a frame sent as FU-A fragments, records for about 8 s on a clean path. The file must be `.mkv`, pass the oracle's H.264 checks and carry the SPS's size. Frame counts, PTS, trace and metrics are checked as in the baseline, and the recorder must request no key frame. Each block must land within 15 ms of when its frame was sent, and hold the frame after the previous block's. |
-| `TestStartResponseNamesTheCodec` | **Codec in the start response.** A VP8 camera and an H.264 camera started under a `.webm` name, and a microphone under none, one session each. `startRecordingResponse` and `getRecordingsResponse` must name the file on disk, `.mkv` for H.264, and list the track's codec. A requester must write that name into the recording's events, or processing looks for a `.webm` file that does not exist. |
+| `TestVP9BaselineRecording` | **VP9 baseline.** `TestH264BaselineRecording`'s scenario on a synthetic VP9 camera, with its checks. The file must be `.webm`, pass the oracle's VP9 checks and carry the key frame's size. |
+| `TestStartResponseNamesTheCodec` | **Codec in the start response.** A VP8, an H.264 and a VP9 camera started under a `.webm` name, and a microphone under none, one session each. `startRecordingResponse` and `getRecordingsResponse` must name the file on disk, `.mkv` for H.264, and list the track's codec. A requester must write that name into the recording's events, or processing looks for a `.webm` file that does not exist. |
 | `TestUnrepairedLossRequestsKeyframe` | **Unrepaired loss.** One packet is withheld from the middle of a tagged camera frame, at 15 and at 5 fps. The trace must show exactly one unrepaired gap, at that packet. The recorder must request a key frame early, from the sequence gap (trace PLI reason `packet_drop`), within a bound that depends on the fps. The WebM must skip the lossy frame and at least one more, and go on from the key frame the publisher sends for the PLI. Every block must still land within 15 ms of when its frame was sent, so the PTS keep the gap where the skipped frames were. `recordingStopped` must repeat `mediaStart`, and its `mediaEnd` must add the file's media and its last frame. |
 | `TestH264UnrepairedLossRequestsKeyframe` | **H.264 loss that nothing repairs.** `TestUnrepairedLossRequestsKeyframe`'s scenario on an H.264 camera, with its checks. Each frame is one slice of 8 FU-A fragments, and the third is withheld. The file must skip the frames from the lossy one to the PLI's key frame, and resume at that key frame. |
 | `TestH264ClipDecodes` | **H.264 decode.** A real x264 clip (see [The H.264 clip](#the-h264-clip)), packetized with pion's `H264Payloader` at a 300-byte MTU so that every slice goes as FU-A fragments, records for 6 s. The publisher answers a PLI with the clip's next key frame. The file must pass the oracle's checks and hold every frame sent from its first block to its last. `ffmpeg -v error -xerror -err_detect explode -i <file> -fps_mode vfr -f null -`, with `-vsync vfr` for ffmpeg before 5.1, must exit 0 and print nothing, so ffmpeg may not conceal a frame. ffprobe must decode one frame per block. Each picture ffmpeg decodes from the file must be the clip's next one, compared through `-f framemd5`. `ffmpeg -i <file> -c copy`, as BBB's archive step runs it, must give a Matroska file with the recording's duration. |
@@ -91,10 +92,10 @@ of the in-process replay corpus
    configs.
 2. **Publish.** `pub := s.NewPublisher(room, identity)`, with a room unique
    to the test (`"e2e-<scenario>-"` plus a short UUID), then
-   `pub.PublishVP8`, `pub.PublishH264` or `pub.PublishOpus` with
+   `pub.PublishVP8`, `PublishH264`, `PublishVP9` or `PublishOpus` with
    `TrackOptions`, or `pub.PublishVP8Simulcast` with one `TrackOptions` per
-   layer. A track sends a `corpus.GenerateVP8`, `GenerateH264` or
-   `GenerateOpus` schedule. `TrackOptions`
+   layer. A track sends a `corpus.GenerateVP8`, `GenerateH264`, `GenerateVP9`
+   or `GenerateOpus` schedule. `TrackOptions`
    also sets how the publisher answers a keyframe request (`KeyframeDelay`,
    `KeyframeSpread`, `KeyframeFromSchedule`) and which packets it never sends
    (`Drop`). Wait with

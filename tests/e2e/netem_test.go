@@ -425,7 +425,7 @@ func checkNACKRepairUnderLoss(t *testing.T, codec corpus.Codec) nackResult {
 	setupNetem(t, plan)
 
 	res := runNACKScenario(t, plan, nackRecordFor, codec)
-	loss := readTraceLoss(res.out.Trace)
+	loss := readTraceLoss(t, res.out.Trace)
 
 	t.Logf("netem: %s", res.qdisc)
 	t.Logf("trace: %d gaps, %d packets read later, %d gaps never repaired", len(loss.Gaps),

@@ -318,7 +318,7 @@ func runBrowserNetemCase(t *testing.T, plan netemPlan, c browserNetemCase) {
 	switch {
 	case c.blackout == 0 && !plan.Dry:
 		for _, name := range []string{"microphone", "camera"} {
-			loss := readTraceLoss(placed[name].Out.Trace)
+			loss := readTraceLoss(t, placed[name].Out.Trace)
 			t.Logf("%s: the trace has %d sequence gaps, %d packets read later, %d gaps never repaired",
 				name, len(loss.Gaps), loss.RepairedPackets(), len(loss.Unrepaired()))
 		}

@@ -18,8 +18,8 @@ import (
 )
 
 // TestStartResponseNamesTheCodec starts one session for each of a VP8
-// camera, an H.264 camera and a microphone. The cameras ask for a .webm
-// name, as bbb-webrtc-sfu does.
+// camera, an H.264 camera, a VP9 camera and a microphone. The cameras ask for
+// a .webm name, as bbb-webrtc-sfu does.
 //
 // A requester must write the response's file name into the recording's
 // events, or processing looks for a .webm that does not exist. So that name
@@ -47,6 +47,7 @@ func TestStartResponseNamesTheCodec(t *testing.T) {
 	}{
 		{"vp8", pub.PublishVP8(TrackOptions{Name: "vp8", Schedule: vp8}), ".webm", []string{"video/vp8"}, ".webm", oracle.CodecVP8},
 		{"h264", pub.PublishH264(TrackOptions{Name: "h264", Schedule: h264Camera(t, 15, 30*time.Second)}), ".webm", []string{mimeH264}, ".mkv", oracle.CodecH264},
+		{"vp9", pub.PublishVP9(TrackOptions{Name: "vp9", Schedule: vp9Camera(t, 15, 30*time.Second)}), ".webm", []string{mimeVP9}, ".webm", oracle.CodecVP9},
 		{"opus", pub.PublishOpus(TrackOptions{Name: "opus", Schedule: opus}), "", []string{"audio/opus"}, ".webm", oracle.CodecOpus},
 	}
 

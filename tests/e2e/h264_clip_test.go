@@ -177,7 +177,7 @@ func sentInFile(t *testing.T, out *Output, tr *PubTrack) int {
 	t.Helper()
 
 	frames := traceFrames(t, out.Trace, tr)
-	l := readTraceLoss(out.Trace)
+	l := readTraceLoss(t, out.Trace)
 	require.NotEmpty(t, l.Keys, "key frames read")
 
 	first := l.Keys[0].TS

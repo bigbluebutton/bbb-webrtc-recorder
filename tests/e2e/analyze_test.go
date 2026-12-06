@@ -110,6 +110,23 @@ func assertVP8KeyFlags(t *testing.T, sum *oracle.Summary, path string) {
 	}
 }
 
+// checkTrackCodec checks that tr is of codec, H.264 or VP9, and passes the
+// oracle's checks of that codec.
+func checkTrackCodec(t *testing.T, codec corpus.Codec, tr *oracle.Track) {
+	t.Helper()
+
+	switch codec {
+	case corpus.CodecH264:
+		require.Equal(t, oracle.CodecH264, tr.Codec)
+		assert.NoError(t, tr.CheckH264())
+	case corpus.CodecVP9:
+		require.Equal(t, oracle.CodecVP9, tr.Codec)
+		assert.NoError(t, tr.CheckVP9())
+	default:
+		require.FailNow(t, "no oracle checks", "codec %q", codec)
+	}
+}
+
 // TracePath is where the trace capture writes trackID's trace for the
 // recording at webmPath: <base>.<trackID>.trace.ndjson.gz, with the
 // characters the adapter's sanitizer replaces mapped to '_'.

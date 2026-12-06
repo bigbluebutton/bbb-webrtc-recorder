@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
-	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/pubsub/events"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/recorder"
 	"github.com/google/uuid"
@@ -41,6 +40,14 @@ func h264Camera(t *testing.T, fps float64, d time.Duration) *corpus.Trace {
 // file must be Matroska and hold each frame sent while it ran. Every block
 // must pass the oracle's H.264 checks and land where its frame was sent.
 func TestH264BaselineRecording(t *testing.T) {
+	checkCodecBaseline(t, webrtc.MimeTypeH264, ".mkv", (*Publisher).PublishH264, h264Camera)
+}
+
+// checkCodecBaseline runs TestH264BaselineRecording's scenario, with its
+// checks, on a camera of the codec mime. Its file must end in ext.
+func checkCodecBaseline(t *testing.T, mime, ext string, publish func(*Publisher, TrackOptions) *PubTrack,
+	camera func(*testing.T, float64, time.Duration) *corpus.Trace,
+) {
 	const (
 		cameraFPS = 15
 		recordFor = 8 * time.Second
@@ -53,9 +60,9 @@ func TestH264BaselineRecording(t *testing.T) {
 	)
 
 	s := NewStack(t, StackOptions{})
-	room := "e2e-h264-" + uuid.NewString()[:8]
+	room := "e2e-codec-baseline-" + uuid.NewString()[:8]
 	pub := s.NewPublisher(room, "e2e-publisher")
-	cam := pub.PublishH264(TrackOptions{Name: "camera", Schedule: h264Camera(t, cameraFPS, scheduleLen), TagFrames: true})
+	cam := publish(pub, TrackOptions{Name: "camera", Schedule: camera(t, cameraFPS, scheduleLen), TagFrames: true})
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -65,7 +72,7 @@ func TestH264BaselineRecording(t *testing.T) {
 	listed, err := s.LiveKit.listedTracks(ctx, room, pub.Identity)
 	require.NoError(t, err)
 	require.Contains(t, listed, cam.SID)
-	assert.True(t, strings.EqualFold(webrtc.MimeTypeH264, listed[cam.SID].MimeType), "LiveKit lists %s", listed[cam.SID].MimeType)
+	assert.True(t, strings.EqualFold(mime, listed[cam.SID].MimeType), "LiveKit lists %s", listed[cam.SID].MimeType)
 
 	base, err := ScrapeMetrics(ctx, s.Recorder.MetricsURL)
 	require.NoError(t, err)
@@ -74,7 +81,7 @@ func TestH264BaselineRecording(t *testing.T) {
 	rec, err := s.Driver.StartRecording(ctx, room, cam.SID)
 	require.NoError(t, err)
 	started := time.Now()
-	assert.Equal(t, []string{mimeH264}, rec.Codecs, "startRecordingResponse codecs")
+	assert.Equal(t, []string{strings.ToLower(mime)}, rec.Codecs, "startRecordingResponse codecs")
 
 	_, err = s.Driver.WaitRtpStatus(ctx, rec.From, rec.SessionID, "flowing")
 	require.NoError(t, err)
@@ -92,29 +99,28 @@ func TestH264BaselineRecording(t *testing.T) {
 	delta := after.Delta(base)
 
 	out := ReadOutput(t, rec, cam.SID)
-	mkv := out.WebM
+	webm := out.WebM
 	// The metrics name the codec as the publication does.
-	labels := map[string]string{"source": "CAMERA", "kind": string(corpus.KindVideo), "mime": webrtc.MimeTypeH264}
+	labels := map[string]string{"source": "CAMERA", "kind": string(corpus.KindVideo), "mime": mime}
 	written := int(delta.Sum(metricWrittenSamples, labels))
 	sent, _ := cam.SentBetween(startSent.Sub(cam.Start()), stoppedAt.Sub(cam.Start()))
 
-	t.Logf("mkv: blocks=%d keyBlocks=%d h264Keyframes=%d size=%dx%d pts=[%d,%d] maxGap=%dms; "+
+	t.Logf("%s: blocks=%d keyBlocks=%d keyFrames=%d size=%dx%d pts=[%d,%d] maxGap=%dms; "+
 		"trace: frames=%d packets=%d pad=%d rtx=%d plis=%v; metrics: written=%d; publisher: sent=%d plis=%v",
-		mkv.Blocks, mkv.KeyBlocks, mkv.H264Keyframes, mkv.Width, mkv.Height, mkv.FirstPTS, mkv.LastPTS, mkv.MaxGapMs,
+		ext, webm.Blocks, webm.KeyBlocks, codecKeyFrames(t, webm), webm.Width, webm.Height, webm.FirstPTS, webm.LastPTS, webm.MaxGapMs,
 		out.ReadFrames, out.ReadPackets, out.PadPackets, out.RTXPackets, out.PLIs, written, sent, cam.PLIs())
 
-	require.Equal(t, oracle.CodecH264, mkv.Codec)
-	assert.Equal(t, ".mkv", filepath.Ext(rec.Path))
-	assert.NoError(t, mkv.CheckH264())
-	assert.Equal(t, [2]int{640, 360}, [2]int{mkv.Width, mkv.Height}, "the SPS's size in the track entry")
-	assert.GreaterOrEqual(t, mkv.H264Keyframes, 1, "H.264 key frames")
+	checkTrackCodec(t, cam.codec, webm)
+	assert.Equal(t, ext, filepath.Ext(rec.Path))
+	assert.Equal(t, [2]int{640, 360}, [2]int{webm.Width, webm.Height}, "the key frame's size in the track entry")
+	assert.GreaterOrEqual(t, codecKeyFrames(t, webm), 1, "%s key frames", mime)
 
 	minFrames := int(cameraFPS * (stopSent.Sub(started) - startupAllowance).Seconds())
-	assert.GreaterOrEqual(t, mkv.Blocks, minFrames, "frames written")
-	assert.LessOrEqual(t, mkv.Blocks, sent, "more frames written than sent")
-	assert.NoError(t, mkv.CheckMonotonic())
-	assert.NoError(t, mkv.CheckNoDuplicatePTS())
-	assert.LessOrEqual(t, mkv.MaxGapMs, int64(2*1000/cameraFPS), "PTS gap")
+	assert.GreaterOrEqual(t, webm.Blocks, minFrames, "frames written")
+	assert.LessOrEqual(t, webm.Blocks, sent, "more frames written than sent")
+	assert.NoError(t, webm.CheckMonotonic())
+	assert.NoError(t, webm.CheckNoDuplicatePTS())
+	assert.LessOrEqual(t, webm.MaxGapMs, int64(2*1000/cameraFPS), "PTS gap")
 
 	// LiveKit starts the downtrack at a key frame it asks for, and nothing
 	// is lost after it.
@@ -122,12 +128,12 @@ func TestH264BaselineRecording(t *testing.T) {
 	assert.Empty(t, out.PLIs, "recorder keyframe requests")
 
 	h := out.Trace.Header
-	assert.Equal(t, corpus.CodecH264, h.Codec, "trace codec")
+	assert.Equal(t, cam.codec, h.Codec, "trace codec")
 	assert.Equal(t, cam.SID, h.TrackID)
 	assertTraceEnded(t, "camera", out)
-	assert.LessOrEqual(t, mkv.Blocks, out.ReadFrames, "frames written but never read")
-	assert.LessOrEqual(t, out.ReadFrames-mkv.Blocks, stopTailFrames, "frames read but not written")
-	assert.Equal(t, mkv.Blocks, written, "%s %v", metricWrittenSamples, labels)
+	assert.LessOrEqual(t, webm.Blocks, out.ReadFrames, "frames written but never read")
+	assert.LessOrEqual(t, out.ReadFrames-webm.Blocks, stopTailFrames, "frames read but not written")
+	assert.Equal(t, webm.Blocks, written, "%s %v", metricWrittenSamples, labels)
 
 	p, _ := checkPlacement(ctx, t, s.Driver, "camera", rec, frameSends(cam), stop, recorder.MaxVideoStep)
 

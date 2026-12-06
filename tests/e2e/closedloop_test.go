@@ -12,6 +12,7 @@ import (
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/recorder"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The recorder's trackbuffer.go gapKeyframeDelay: a gap is never requested
@@ -96,7 +97,7 @@ func checkUnrepairedLoss(t *testing.T, sc lossScenario) {
 		"publisherPLIsAfterLoss=%d framesAfterLoss=%d min=%d blocks=%d keyFrames=%d maxGapMs=%d "+
 		"outageFrames=%d outageStepMs=%d placement=%.1fms median, %v worst wakeLag=%v",
 		sc.name, ms(delay), ms(gapRequestDelay), ms(sc.requestBound()), pliReasons(l),
-		pubPLIs, after, minAfter, webm.Blocks, codecKeyFrames(webm), webm.MaxGapMs,
+		pubPLIs, after, minAfter, webm.Blocks, codecKeyFrames(t, webm), webm.MaxGapMs,
 		outage, outageStep, p.Median, p.Worst, maxWakeLag(r.Cam))
 }
 
@@ -153,7 +154,7 @@ func assertResponseKey(t *testing.T, r *lossRun, gap traceGap) {
 
 	webm, l := r.WebM, r.Trace
 
-	assert.GreaterOrEqual(t, codecKeyFrames(webm), 2, "%s key frames: the first and the loss's", webm.Codec)
+	assert.GreaterOrEqual(t, codecKeyFrames(t, webm), 2, "%s key frames: the first and the loss's", webm.Codec)
 
 	key, ok := l.keyAfter(gap.RevealUs)
 	if !assert.True(t, ok, "no key frame read after the loss") {
@@ -201,13 +202,22 @@ func assertLossOutage(t *testing.T, r *lossRun, p placement) (int, int64) {
 }
 
 // codecKeyFrames counts the key frames the oracle found by the codec's own
-// header, VP8 or H.264.
-func codecKeyFrames(tr *oracle.Track) int {
-	if tr.Codec == oracle.CodecH264 {
-		return tr.H264Keyframes
-	}
+// header.
+func codecKeyFrames(t *testing.T, tr *oracle.Track) int {
+	t.Helper()
 
-	return tr.VP8Keyframes
+	switch tr.Codec {
+	case oracle.CodecVP8:
+		return tr.VP8Keyframes
+	case oracle.CodecH264:
+		return tr.H264Keyframes
+	case oracle.CodecVP9:
+		return tr.VP9Keyframes
+	default:
+		require.FailNow(t, "no key frame count", "codec %q", tr.Codec)
+
+		return 0
+	}
 }
 
 func pliReasons(l *traceLoss) []string {
