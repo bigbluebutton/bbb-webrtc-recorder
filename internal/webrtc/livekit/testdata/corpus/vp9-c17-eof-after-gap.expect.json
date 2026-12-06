@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "class": "17",
+  "intent": "VP9 twin of c17-eof-after-gap: at eof the read loop's flush must hand the writer the whole pictures held behind the incomplete one, key picture 61 and pictures 62-65, as samples. Picture 60 is dropped without a request. RED without the eof flush: 60 pictures written instead of 65.",
+  "traces": [
+    "vp9-c17-eof-after-gap.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 65,
+    "max": 65
+  },
+  "packetsWritten": {
+    "min": 197,
+    "max": 197
+  },
+  "packetsLostMax": 1,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 1,
+      "max": 1
+    }
+  }
+}

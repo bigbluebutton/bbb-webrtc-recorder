@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "Padding with a 255-byte payload, as LiveKit 1.13.5-1.13.9 sends it: 3 packets after the marker of each of pictures 10, 25 and 40. The jitter buffer drops it, and the picture after it still follows, since the track buffer knows padding by its bit. 0 lost, every picture written. RED when the track buffer takes padding by an empty payload only: picture 11 does not follow, and pictures 11-59 are dropped (41 written).",
+  "traces": [
+    "vp9-padding-payload.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 1,
+    "max": 1
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 90,
+    "max": 90
+  },
+  "packetsWritten": {
+    "min": 190,
+    "max": 190
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    }
+  },
+  "residuals": [
+    "bufferRequests: ideal 0, pinned 1: no VP9 frame starts in the padding, so the jitter buffer holds it, and the pictures behind it, until the 2 s expiry, then reports a loss"
+  ]
+}

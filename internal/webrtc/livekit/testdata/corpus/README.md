@@ -103,6 +103,20 @@ The class groups the seeds that guard one defect, or a few related ones, named i
 | `h264-wrap-seq-ts` | wrap | synthetic | `wrap-seq-ts-pic` for H.264 | Same defects at the sequence wrap; the frame writer must take the ticks since the previous frame across the timestamp wrap in 32 bits |
 | `vp9-baseline` | vp9 | synthetic | generators | The ordinary VP9 path: one block per picture, its frame unchanged |
 | `vp9-svc-baseline` | vp9 | synthetic | generators, three spatial layers | A picture of several shown frames: one superframe that shows only the top layer's |
+| `vp9-svc-start-no-base` | vp9 | synthetic | generators, three spatial layers | A start without the base layer: the writer drops the picture and asks for a key frame at once |
+| `vp9-padding-empty` | vp9 | synthetic | `h264-padding-empty` for VP9 | Same defect |
+| `vp9-padding-payload` | vp9 | synthetic | `h264-padding-payload` for VP9 | Same defect. The padding holds the next picture for 2 s: an accepted residual |
+| `vp9-c03-d11-30fps` | 3 | synthetic | `c03-d11-30fps` for VP9, three spatial layers | Same defect, in one layer's packet: the rest of the picture is released alone, in a sample that does not follow. The requests end at the next key picture |
+| `vp9-c11-dups-30fps` | 11 | synthetic | `c11-dups-30fps` for VP9 | Same defect |
+| `vp9-c12-lkprobe-rtxdup` | 12 | synthetic | `c12-lkprobe-rtxdup` for VP9 | Same defect |
+| `vp9-c15-start-midframe` | 15 | synthetic | `c15-start-midframe` for VP9, three spatial layers | Same defect, inside the base layer: its tail expires, and the writer gets the other two layers |
+| `vp9-c15-start-kfloss` | 15 | synthetic | `c15-start-kfloss` for VP9, three spatial layers | Same defect, in the base layer |
+| `vp9-c17-eof-after-gap` | 17 | synthetic | `c17-eof-after-gap` for VP9 | Same defect |
+| `vp9-c24-blackout-9s-seq2160` | 24 | synthetic | `c24-blackout-9s-seq2160` for VP9 | Same defect |
+| `vp9-c24-blackout-9s-seq3240` | 24 | synthetic | `c24-blackout-9s-seq3240` for VP9 | Same defect: only the track buffer's follows flag shows the writer the gap |
+| `vp9-c24-resume-4s` | 24 | synthetic | `c24-resume-4s` for VP9 (`PauseVP9`) | Same defect |
+| `vp9-c24-start-stall-2500ms` | 24 | synthetic | `c24-start-stall-2500ms` for VP9 | Same defect |
+| `vp9-wrap-seq-ts` | wrap | synthetic | `wrap-seq-ts-pic` for VP9 | Same defects, but for the picture ID, which the recorder does not read |
 
 ## Expect v1
 
