@@ -249,10 +249,13 @@ The recorder picks the container when the session starts, before any media flows
 [Codecs and file formats](#codecs-and-file-formats)). The `fileName` in the response is final, and its extension,
 not `codecs`, tells the container.
 
-For LiveKit, `codecs` lists each publication's primary codec, in the order of `trackIds`, even one the recorder
-cannot write, such as VP9. A track that LiveKit sends in such a codec fails the session, which stops as `failed`.
-A requested track that the room does not have when the session starts, or whose publication lists no codec, gets
-no entry. The list is then shorter than `trackIds`.
+For LiveKit, `codecs` lists each publication's primary codec, in the order of `trackIds`. A requested track that
+the room does not have when the session starts, or whose publication lists no codec, gets no entry. The list is
+then shorter than `trackIds`.
+
+A LiveKit start fails with the error `unsupported codec` when the primary codec of a requested track is one the
+recorder cannot write, such as AV1. If the publication lists no codec, the session starts. It then stops as
+`failed` if LiveKit sends that track in such a codec.
 
 The stats file's per-track `mimeType` names the codec the recorder writes. The metrics' `mime` label stays the
 publication's MIME type, except on `recorder_active_tracks`, which names the codec sent. So a microphone
