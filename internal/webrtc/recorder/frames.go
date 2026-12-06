@@ -50,13 +50,15 @@ type videoFrame struct {
 // frames at a downtrack's close.
 var errUnusableKeyFrame = errors.New("key frame that cannot start decoding")
 
-// Frames refused for their parameter sets. Unlike LiveKit's blank frames,
-// they are not routine.
+// Frames refused for what their headers state. Unlike LiveKit's blank
+// frames, they are not routine.
 var (
 	errOversizedKeyFrame  = errors.New("invalid dimensions")
 	errUnreadableKeyFrame = errors.New("unknown dimensions")
 	errPixelFormat        = errors.New("unsupported pixel format")
 	errAvcCKeyFrame       = errors.New("parameter sets avcC cannot hold")
+	// errUnsupportedFrame is a valid frame the recorder cannot write.
+	errUnsupportedFrame = errors.New("unsupported frame")
 )
 
 // errCutFrame is a frame cut before it is whole, with no packet lost: the
@@ -89,7 +91,7 @@ func lossToReport(first, second error) error {
 
 // refusedKeyFrame returns the kind of refused frame err wraps, or nil.
 func refusedKeyFrame(err error) error {
-	for _, kind := range []error{errOversizedKeyFrame, errUnreadableKeyFrame, errPixelFormat, errAvcCKeyFrame} {
+	for _, kind := range []error{errOversizedKeyFrame, errUnreadableKeyFrame, errPixelFormat, errAvcCKeyFrame, errUnsupportedFrame} {
 		if errors.Is(err, kind) {
 			return kind
 		}
