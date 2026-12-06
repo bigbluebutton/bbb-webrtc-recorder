@@ -61,10 +61,9 @@ var (
 	errUnsupportedFrame = errors.New("unsupported frame")
 )
 
-// errCutFrame is a frame cut before it is whole, with no packet lost: the
-// next frame or the end of the sample comes first. It is routine: LiveKit
-// cuts frames this way at a simulcast layer switch, and when it pauses a
-// downtrack.
+// errCutFrame is a frame or a VP9 picture that lacks a part, with no packet
+// lost. It is routine: LiveKit cuts frames this way at a simulcast layer
+// switch, and when it pauses a downtrack.
 var errCutFrame = errors.New("cut short")
 
 // errSequenceGap is a hole in a sample's sequence numbers. It is routine:
