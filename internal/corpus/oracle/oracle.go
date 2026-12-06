@@ -16,6 +16,7 @@ const (
 	CodecVP8  = "V_VP8"
 	CodecOpus = "A_OPUS"
 	CodecH264 = "V_MPEG4/ISO/AVC"
+	CodecVP9  = "V_VP9"
 )
 
 // Summary holds one Track per codec id found in the file.
@@ -50,6 +51,15 @@ type Track struct {
 	// H264Data holds each H.264 block's bytes, parallel to PTS, for
 	// CheckH264Blocks. It stays nil for other codecs.
 	H264Data [][]byte
+	// VP9Keyframes counts VP9 blocks whose first frame is a key frame. It
+	// stays 0 for other codecs.
+	VP9Keyframes int
+	// VP9Errors lists the problems of the VP9 track's blocks in file order
+	// (see CheckVP9). It stays nil for other codecs.
+	VP9Errors []string
+	// VP9Data holds each VP9 block's bytes, parallel to PTS, for
+	// CheckVP9Blocks. It stays nil for other codecs.
+	VP9Data [][]byte
 	// PTS is cluster timecode plus block timecode, in ms.
 	PTS []int64
 	// Tags holds each video block's corpus.TaggedFrame value, parallel to
@@ -57,7 +67,7 @@ type Track struct {
 	Tags  []uint32
 	TagOK []bool
 	// Keyframes holds whether each video block is a key frame, by the same
-	// tests as VP8Keyframes and H264Keyframes, parallel to PTS.
+	// tests as VP8Keyframes, H264Keyframes and VP9Keyframes, parallel to PTS.
 	Keyframes []bool
 	// DuplicatePTS lists every block whose PTS an earlier block of the track
 	// already used: three blocks at the same PTS add two entries.
@@ -238,6 +248,15 @@ func SummarizeWebM(path string) (*Summary, error) {
 			t.TagOK = append(t.TagOK, ok)
 			t.Keyframes = append(t.Keyframes, b.idr)
 			t.H264Data = append(t.H264Data, fr.Data)
+		case CodecVP9:
+			b, err := parseVP9Block(fr.Data)
+			t.checkVP9Block(t.Blocks-1, fr, b, err)
+
+			tag, ok := b.frameTag()
+			t.Tags = append(t.Tags, tag)
+			t.TagOK = append(t.TagOK, ok)
+			t.Keyframes = append(t.Keyframes, b.key())
+			t.VP9Data = append(t.VP9Data, fr.Data)
 		}
 		t.PTS = append(t.PTS, fr.PTS)
 	}
