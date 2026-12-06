@@ -59,13 +59,17 @@ func TestParseVP9Header(t *testing.T) {
 			assert.Equal(t, tt.header, h)
 
 			end, err := vp9HeaderEnd(frame, h)
+			n, lenErr := VP9HeaderLen(frame)
 			if tt.end == 0 {
 				assert.Error(t, err)
+				assert.Error(t, lenErr)
 
 				return
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tt.end, end)
+			require.NoError(t, lenErr)
+			assert.Equal(t, len(frame), n)
 		})
 	}
 }

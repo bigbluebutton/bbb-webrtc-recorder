@@ -14,9 +14,11 @@ import (
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/config"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/recorder"
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
+	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4"
 	log "github.com/sirupsen/logrus"
 )
@@ -148,6 +150,8 @@ func (c *trackCapture) payloadPrefix(p []byte) []byte {
 		return p[:vp8HeaderLen(p)]
 	case c.codec == corpus.CodecH264:
 		return h264HeaderPrefix(p)
+	case c.codec == corpus.CodecVP9:
+		return vp9HeaderPrefix(p)
 	case len(p) <= 3:
 		return p // Opus DTX frames, which carry no media
 	default:
@@ -280,6 +284,32 @@ func h264STAPPrefix(p []byte) []byte {
 	}
 
 	return out
+}
+
+// vp9UnreadKept is how many bytes a capture keeps of a frame whose
+// uncompressed header has no known end. It is also how many it keeps of a
+// payload whose descriptor it cannot read.
+const vp9UnreadKept = 8
+
+// vp9HeaderPrefix is what a header-mode capture keeps of a VP9 payload (RFC
+// 9628): its payload descriptor and, where a frame starts, the frame's
+// uncompressed header. The recorder rewrites that header to hide a frame, so
+// replay needs all of it.
+func vp9HeaderPrefix(p []byte) []byte {
+	var d codecs.VP9Packet
+	frame, err := d.Unmarshal(p)
+	if err != nil {
+		return p[:min(len(p), vp9UnreadKept)]
+	}
+
+	kept := 0
+	if d.B {
+		if kept, err = recorder.VP9HeaderLen(frame); err != nil {
+			kept = min(len(frame), vp9UnreadKept)
+		}
+	}
+
+	return p[:len(p)-len(frame)+kept]
 }
 
 // run writes the queued records until close, then ends the trace.
@@ -427,6 +457,8 @@ func (w *LiveKitWebRTC) openTraceCapture(info trackInfo, clockRate uint32) {
 		h.Codec = corpus.CodecOpus
 	case MimeTypeH264:
 		h.Codec = corpus.CodecH264
+	case MimeTypeVP9:
+		h.Codec = corpus.CodecVP9
 	}
 
 	// A track subscribed again reuses the path: its earlier capture must

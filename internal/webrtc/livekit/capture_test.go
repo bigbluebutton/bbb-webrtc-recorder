@@ -16,6 +16,7 @@ import (
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/config"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/recorder"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/utils"
 	"github.com/pion/interceptor"
@@ -887,4 +888,86 @@ func TestJitterLossHandlerWithCaptureDoesNotTakeAdapterLock(t *testing.T) {
 		"a lost packet blocked on the adapter lock")
 	lk.m.Unlock()
 	<-lost
+}
+
+// liveMedia is the byte the live video tests put where media would be.
+const liveMedia = 0xa5
+
+// withMedia is r's payload with media past the header prefix that the
+// generator wrote.
+func withMedia(r corpus.Record) []byte {
+	pay := r.Packet().Payload
+	for j := len(r.Pay); j < len(pay); j++ {
+		pay[j] = liveMedia
+	}
+
+	return pay
+}
+
+func assertPrefix(t *testing.T, prefix func([]byte) []byte, pay, want []byte) {
+	t.Helper()
+
+	p := bytes.Clone(pay)
+	got := prefix(p)
+	if len(want) == 0 {
+		assert.Empty(t, got)
+	} else {
+		assert.Equal(t, want, got)
+	}
+	assert.Equal(t, pay, p, "the packet is left as it is")
+}
+
+// fileBlocks is the blocks of file, with their media zeroed as in a replay of
+// a header capture.
+func fileBlocks(t *testing.T, file []byte) []oracle.Block {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "blocks.mkv")
+	require.NoError(t, os.WriteFile(path, file, 0o600))
+	_, blocks, err := oracle.ReadBlocks(path)
+	require.NoError(t, err)
+
+	for i := range blocks {
+		blocks[i].Data = bytes.ReplaceAll(blocks[i].Data, []byte{liveMedia}, []byte{0})
+	}
+
+	return blocks
+}
+
+// testHeaderCapture checks that a header capture of in replays to the blocks
+// the live session wrote. in is a video track of 60 frames, with a key frame
+// every 20. Frame 30 loses a packet. maxMedia is how many media bytes the
+// capture may keep of a payload.
+func testHeaderCapture(t *testing.T, in *corpus.Trace, maxMedia func(payload []byte) int) {
+	t.Helper()
+
+	var live, again captureRun
+	synctest.Test(t, func(t *testing.T) {
+		live = replayCaptured(t, headerCapture(), in)
+	})
+	got := live.read(t, 0)
+	synctest.Test(t, func(t *testing.T) {
+		again = replayCaptured(t, headerCapture(), got)
+	})
+
+	assert.Equal(t, in.Header.Codec, got.Header.Codec)
+	assert.Equal(t, uint32(90000), got.Header.ClockRate)
+	assert.Equal(t, "bbb-webrtc-recorder devel traceCapture/header", got.Header.Generator)
+
+	captured := recordsOf(got, corpus.RecordRTP)
+	require.Len(t, captured, len(recordsOf(in, corpus.RecordRTP)))
+	for i, r := range captured {
+		assert.Equal(t, in.Records[i].PLen, r.PLen, "record %d keeps its length", i)
+		assert.LessOrEqual(t, bytes.Count(r.Pay, []byte{liveMedia}), maxMedia(in.Records[i].Pay),
+			"record %d: % x", i, r.Pay)
+	}
+
+	blocks := fileBlocks(t, live.r.file)
+	require.Len(t, blocks, 50, "frames 0-29, then from key frame 40")
+	for i, b := range blocks {
+		assert.Equal(t, i == 0 || i == 20 || i == 30, b.Key, "block %d", i)
+	}
+	assert.Equal(t, blocks, fileBlocks(t, again.r.file), "the capture replays to the same blocks")
+	assert.Equal(t, live.r.packets, again.r.packets)
+	assert.Equal(t, microsOf(live.r.requests()), microsOf(again.r.requests()), "the same keyframe requests")
 }

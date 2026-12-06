@@ -160,3 +160,15 @@ func vp9HeaderEnd(frame []byte, h vp9Header) (int, error) {
 
 	return r.pos, nil
 }
+
+// VP9HeaderLen returns the length in bytes of the uncompressed header that
+// starts frame. It fails where parseVP9Header or vp9HeaderEnd does.
+func VP9HeaderLen(frame []byte) (int, error) {
+	h, err := parseVP9Header(frame)
+	if err != nil {
+		return 0, err
+	}
+	end, err := vp9HeaderEnd(frame, h)
+
+	return (end + 7) / 8, err
+}

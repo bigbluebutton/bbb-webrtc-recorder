@@ -71,10 +71,13 @@ livekit:
   # BBBRECORDER_LIVEKIT_TRACECAPTURE_ENABLED, _PAYLOAD, _MAXBYTESPERTRACK.
   traceCapture:
     enabled: false
-    # header: no media. VP8: descriptor and frame header; Opus: TOC byte
-    # (whole payloads of up to 3 bytes, such as DTX frames). H.264: NAL unit
-    # headers, STAP-A sizes, SPS, PPS, and 8 bytes of each slice past its NAL
-    # unit or FU-A header.
+    # header: no media, only:
+    # - VP8: descriptor and frame header;
+    # - VP9: descriptor and uncompressed header, or 8 bytes of a frame whose
+    #   header's end is not known;
+    # - H.264: NAL unit headers, STAP-A sizes, SPS, PPS, and 8 bytes of each
+    #   slice past its NAL unit or FU-A header;
+    # - Opus: TOC byte, or a whole payload of up to 3 bytes, such as DTX.
     # full: whole payloads, so the trace carries the media.
     payload: header
     # Compressed size cap per trace, in bytes; past it, the trace ends with
