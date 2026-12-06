@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "A layer switch down with no key picture. The key picture holds three layers, the next picture only layer 2, and the rest only layer 0, at 320x180. Every picture is written, and the track keeps the 1280x720 of the key picture. RED when a picture of one layer is lost unless the last one was of the same size: the pictures of layer 0 are dropped (2 written).",
+  "traces": [
+    "vp9-chrome-svc-down.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 6,
+    "max": 6
+  },
+  "packetsWritten": {
+    "min": 34,
+    "max": 34
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [1280, 720]
+  }
+}

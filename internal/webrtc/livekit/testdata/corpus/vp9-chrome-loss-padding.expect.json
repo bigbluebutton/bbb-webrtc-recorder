@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "LiveKit 1.13.10 sends empty padding in place of the packets it does not forward. Some of it is read after the media that follows it in sequence. The picture after the padding still follows, so every picture is written with no request. RED when the track buffer forgets padding read late: the picture after it does not follow, and only the two key pictures are written.",
+  "traces": [
+    "vp9-chrome-loss-padding.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 10,
+    "max": 10
+  },
+  "packetsWritten": {
+    "min": 38,
+    "max": 38
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [1280, 720]
+  }
+}

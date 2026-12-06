@@ -593,6 +593,102 @@
     "packetsLost": 0,
     "packetsDropped": 0
   },
+  "vp9-chrome-after-marker": {
+    "file": "c42ce87dd262b2d7b04a3a2d8b2276613e7fd005ddc33a27eb7d19d3e6e8d086",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [
+      20413968
+    ],
+    "packets": 47,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-key-pair": {
+    "file": "3d6cbd3104436cd1146c62c5e1daccbe3d56787ea936790ed91477c9ee7f02f7",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 11,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-loss-holes": {
+    "file": "6e564ed2ae4dd4d007df2c6328816f1bfb62e52ea97e768fd7296176cf748c95",
+    "bufferRequestsUs": [
+      659392,
+      1710402,
+      2758769
+    ],
+    "writerRequestsUs": [],
+    "packets": 282,
+    "packetsLost": 10,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-loss-padding": {
+    "file": "3d3c505ff04832b268c7ab5693ac7f8a953856e023826cff0867f1abe674a26f",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 38,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-no-marker": {
+    "file": "3146b740f7c58561312c4f33e30f2421e8fcaf6df3b260512d31461726198e99",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 6,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-paced-key": {
+    "file": "85b87a69610a9c646c4022324414f29b69411e3a6ee9228318e9ea303f366df8",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 104,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-screen-cut": {
+    "file": "7c086d90620e173f81bec12f1defab8d594602759a3ec7c481249fb6bc8bf21a",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 153,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-start-no-base": {
+    "file": "8295af8e7ccdcb119ad0cfee2272495a134341f3a3ee340871675b0cf4e33a91",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [
+      220009
+    ],
+    "packets": 125,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-svc-down": {
+    "file": "b5be408064ee4beea3b9119ae09d6a9c84e83932d137c0366eac37735f95d057",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 34,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-svc-no-dd": {
+    "file": "cdf45d863315736b3325b93afac92348e964df3cfa173c7112d0f25b42bcbc91",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 16,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-switch-cut": {
+    "file": "c079c0370448fb4af2bb830d0c1ebb988e47f3e73e8504779c2a460b2f7d28da",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 51,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
   "vp9-padding-empty": {
     "file": "ca69e245f48d719c1a87ba5511e8fc078ce76aece0624345740d478ae2c01440",
     "bufferRequestsUs": [],

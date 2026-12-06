@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "A screen share's frame stops short, with no marker, and a key picture follows it 400 ms later. The jitter buffer releases both in one sample. The writer drops the cut frame, writes the key picture at its own time, and asks for nothing. RED when a picture takes the timestamp of the lost one before it: the key picture plays 400 ms early.",
+  "traces": [
+    "vp9-chrome-screen-cut.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 3,
+    "max": 3
+  },
+  "packetsWritten": {
+    "min": 153,
+    "max": 153
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 1,
+      "max": 1
+    },
+    "videoSize": [2560, 1600]
+  }
+}

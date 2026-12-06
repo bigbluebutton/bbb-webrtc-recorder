@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "A simulcast layer switch right after a key picture: a key picture of the larger layer starts one tick after the key picture of the smaller one. Both are written. RED when the writer skips a frame at the PTS of the frame before it: the second key picture is not written (4 written).",
+  "traces": [
+    "vp9-chrome-key-pair.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 5,
+    "max": 5
+  },
+  "packetsWritten": {
+    "min": 11,
+    "max": 11
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [572, 322]
+  },
+  "residuals": [
+    "noDupPTS: ideal true, not checked: one tick is under the file's 1 ms timestamps, so the two key pictures are written at PTS 0"
+  ]
+}

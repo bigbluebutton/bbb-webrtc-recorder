@@ -16,7 +16,7 @@ Read traces for the in-process replay of the LiveKit path (read loop, `trackBuff
 - **Provenance:**
   - `synthetic`: built with the `corpus` generators and mutations. The header's `generator` field records the exact call chain.
   - `pcap-extract`: per-packet read schedules taken from header-only SRTP captures of live test runs. The header `note` says what was synthesized.
-  - `capture`: a live capture written by the LiveKit adapter with `livekit.traceCapture` enabled. Its `generator` names the payload mode; in `full` mode the trace carries the media. No seed uses it. Replay's frame tag overwrites 8 media bytes of each frame's first packet. The recorder reads them only in an audio and video file: until both tracks have a frame written, it takes a delta frame's bytes 6-9 for the video's dimensions.
+  - `capture`: a live capture written by the LiveKit adapter with `livekit.traceCapture` enabled. Its `generator` names the payload mode; in `full` mode the trace carries the media. The `vp9-chrome-*` seeds are such captures of Chrome, cut short. Replay's frame tag overwrites 8 media bytes of each frame's first packet. The recorder reads them only in an audio and video file: until both tracks have a frame written, it takes a delta frame's bytes 6-9 for the video's dimensions.
 - **Regenerating:** `go run ./internal/corpus/seedgen`, from the repository root, rewrites every synthetic and pcap-extract trace. `TestCorpusMatchesGenerator` fails when a committed trace differs from what the generator writes. The expect files are written by hand.
 
 ## Adding a seed
@@ -26,6 +26,7 @@ A seed is one or more traces plus one expect file. `TestCorpusReplay` replays ev
 1. **Write the trace.**
    - **Synthetic:** add a block at the end of `seeds()` in `internal/corpus/seedgen/main.go`, or of `vp9Seeds()` in `vp9.go` there for a VP9 seed, then run `go run ./internal/corpus/seedgen`. Build it from the `internal/corpus` generators (`GenerateVP8`, `GenerateOpus`, `GenerateH264`, `GenerateVP9`) and operators (`DropSeqs`, `Retransmit`, `Duplicate`, `Reorder`, `StartAt`, `EOFAt`, `MediaClock`, `SenderReports`, `Delay`, `Blackout`, `Stall`, `Pause`, `PauseOpus`, `PauseH264`, `PauseVP9`, `DelayFrames`, `Switch`, `Padding`, `H264BlankClose`). Each seed takes the next SSRC, so a block inserted earlier changes every trace after it.
    - **Live capture:** run the recorder with `livekit.traceCapture` enabled and record the session. `payload: header` keeps the media out of the trace. Copy the track's `<recording>.<trackID>.trace.ndjson.gz` here under the seed's name. `seedgen` does not write it, so `TestCorpusMatchesGenerator` only checks that its provenance is `capture`. To look at a capture before making it a seed, replay it with no expect file: `go test ./internal/webrtc/livekit/ -run 'TestReplayTraces$' -v -args -corpus.replay=<trace>[,<trace>...]`, with absolute paths, logs the same `measured:` line. It replays with the recorder's defaults, so it matches a seed with `audioClockSync: true`.
+     - **Cut it short:** keep the packets that show the point, by sequence number, since a late packet is read out of order. Start at a key frame, unless the start is the point, and end at a packet with the marker. Give the trace a neutral `trackId`, and keep `epochUnixUs` and each `atUs`.
 2. **Write `<name>.expect.json`** with `v`, `class`, `intent` and `traces`, and no checks yet.
 3. **Measure:** run `go test ./internal/webrtc/livekit/ -run 'TestCorpusReplay/<name>$' -v`. It logs a `measured:` line with:
    - the requests and their times;
@@ -117,6 +118,17 @@ The class groups the seeds that guard one defect, or a few related ones, named i
 | `vp9-c24-resume-4s` | 24 | synthetic | `c24-resume-4s` for VP9 (`PauseVP9`) | Same defect |
 | `vp9-c24-start-stall-2500ms` | 24 | synthetic | `c24-start-stall-2500ms` for VP9 | Same defect |
 | `vp9-wrap-seq-ts` | wrap | synthetic | `wrap-seq-ts-pic` for VP9 | Same defects, but for the picture ID, which the recorder does not read |
+| `vp9-chrome-svc-down` | vp9 | capture | Chrome, three spatial layers | A switch from layer 2 to layer 0 with no key picture: every picture is written |
+| `vp9-chrome-svc-no-dd` | vp9 | capture | Chrome, two spatial layers, no dependency descriptor | The hidden frame of a picture that turns segmentation on |
+| `vp9-chrome-no-marker` | vp9 | capture | Chrome, two spatial layers, the top one not forwarded | A picture without the marker is whole when the next one starts |
+| `vp9-chrome-start-no-base` | vp9 | capture | Chrome, three spatial layers, no dependency descriptor | `vp9-svc-start-no-base` from a real session |
+| `vp9-chrome-after-marker` | vp9 | capture | Chrome, three spatial layers, loss | What is left of a picture whose base layer is already written: dropped, and the writer asks for a key frame |
+| `vp9-chrome-switch-cut` | vp9 | capture | Chrome, screen share, simulcast | A layer switch that cuts a key frame short, with a whole key picture after it: pictures are told apart by timestamp, not by picture ID |
+| `vp9-chrome-key-pair` | vp9 | capture | Chrome, simulcast | Two key pictures one tick apart: both are written. They share a PTS: a residual |
+| `vp9-chrome-screen-cut` | vp9 | capture | Chrome, screen share | A cut frame and a key picture in one sample: the key picture keeps its own time, and nothing is asked |
+| `vp9-chrome-paced-key` | 1 | capture | Chrome, screen share | A key picture that takes 1.44 s to arrive is not a loss |
+| `vp9-chrome-loss-holes` | vp9 | capture | Chrome, three spatial layers, loss, LiveKit 1.13.7 | Holes in the sequence numbers count as losses, up to the next key picture. They hide no lost picture: a residual |
+| `vp9-chrome-loss-padding` | vp9 | capture | Chrome, three spatial layers, loss, LiveKit 1.13.10 | Padding read late still counts as padding: the picture after it follows |
 
 ## Expect v1
 

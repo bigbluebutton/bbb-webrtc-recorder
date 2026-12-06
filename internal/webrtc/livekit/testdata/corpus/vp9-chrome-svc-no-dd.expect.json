@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "Every picture holds two layers, and is written as one superframe that hides layer 0. Picture 4 turns segmentation on, so its uncompressed header is longer. RED when the recorder does not read the segmentation fields: the hidden frame of picture 4 is not the one read.",
+  "traces": [
+    "vp9-chrome-svc-no-dd.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 6,
+    "max": 6
+  },
+  "packetsWritten": {
+    "min": 16,
+    "max": 16
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [640, 360]
+  }
+}
