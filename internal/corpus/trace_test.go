@@ -32,8 +32,9 @@ func TestValidate(t *testing.T) {
 	}{
 		{"version", func(t *Trace) { t.Header.V = 2 }, "unsupported version 2"},
 		{"kind/codec pair", func(t *Trace) { t.Header.Codec = CodecOpus }, "unsupported kind/codec"},
-		{"unknown codec", func(t *Trace) { t.Header.Codec = "vp9" }, "unsupported kind/codec"},
+		{"unknown codec", func(t *Trace) { t.Header.Codec = "av1" }, "unsupported kind/codec"},
 		{"clock rate", func(t *Trace) { t.Header.ClockRate = 48000 }, "vp8 clock rate 48000"},
+		{"vp9 clock rate", func(t *Trace) { t.Header.Codec, t.Header.ClockRate = CodecVP9, 48000 }, "vp9 clock rate 48000"},
 		{"missing provenance", func(t *Trace) { t.Header.Provenance = "" }, "provenance is required"},
 		{"unknown provenance", func(t *Trace) { t.Header.Provenance = "field" }, "unknown provenance"},
 		{"negative atUs", func(t *Trace) { t.Records[1].AtUs = -1 }, "negative atUs"},

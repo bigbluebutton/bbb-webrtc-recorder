@@ -32,6 +32,7 @@ const (
 	CodecVP8  Codec = "vp8"
 	CodecOpus Codec = "opus"
 	CodecH264 Codec = "h264"
+	CodecVP9  Codec = "vp9"
 
 	ProvenanceSynthetic   Provenance = "synthetic"
 	ProvenancePcapExtract Provenance = "pcap-extract"
@@ -168,6 +169,10 @@ func (h Header) validate() error {
 	case h.Kind == KindVideo && h.Codec == CodecH264:
 		if h.ClockRate != h264ClockRate {
 			return fmt.Errorf("header: h264 clock rate %d, want %d", h.ClockRate, h264ClockRate)
+		}
+	case h.Kind == KindVideo && h.Codec == CodecVP9:
+		if h.ClockRate != vp9ClockRate {
+			return fmt.Errorf("header: vp9 clock rate %d, want %d", h.ClockRate, vp9ClockRate)
 		}
 	case h.Kind == KindAudio && h.Codec == CodecOpus:
 		if h.ClockRate != opusClockRate {
