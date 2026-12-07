@@ -10,9 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
 	"github.com/google/uuid"
-	"github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,32 +23,48 @@ import (
 // takes h back.
 //
 // The file must hold h, then q, then h, and pass the oracle's H.264 checks.
-// Two blocks may share a PTS only if they hold one captured frame. ffmpeg
-// must decode the file across both switches, as in TestH264ClipDecodes.
+// Two blocks may share a PTS only if they hold one captured frame. The frames
+// read must be in the file, as assertScreenFramesWritten checks. ffmpeg must
+// decode the file across both switches, as in TestH264ClipDecodes.
 func TestBrowserH264CameraDecodesAcrossALayerSwitch(t *testing.T) {
 	RequireBrowser(t)
 
+	checkBrowserLayerSwitch(t, CameraCodec{Video: "h264"})
+}
+
+// checkBrowserLayerSwitch runs TestBrowserH264CameraDecodesAcrossALayerSwitch's
+// scenario, with its checks, on a camera in codec.
+func checkBrowserLayerSwitch(t *testing.T, codec CameraCodec) {
 	const (
 		dropFor = 3 * time.Second
 		// As in TestBrowserSimulcastMediaTimestamps, for each time LiveKit
 		// takes h.
 		upSwitchWait = 20 * time.Second
-		// The media recorded on h after each switch up.
-		onH = 2 * time.Second
+		// This long with no request to h shows that LiveKit took it.
+		onH            = 2 * time.Second
+		stopTailFrames = 1 // as in checkBrowserCamera
 	)
 
 	s := NewStack(t, StackOptions{RecorderConfig: fullTracePayloads(t)})
-	room := "e2e-browser-h264-switch-" + uuid.NewString()[:8]
+	room := "e2e-browser-switch-" + uuid.NewString()[:8]
 	peer := s.NewBrowser().JoinAsBBB(room, "e2e-browser")
-	cam := peer.PublishBBBCameraCodec("camera", bbbDefaultCameraProfile, CameraCodec{Video: "h264"})
+	cam := peer.PublishBBBCameraCodec("camera", bbbDefaultCameraProfile, codec)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	assert.Equal(t, layerSizes(bbbCameraLayers), layerSizes(listedLayers(ctx, t, s.LiveKit, room, cam.SID, webrtc.MimeTypeH264)),
-		"camera: the H.264 layers LiveKit lists")
+	codecs := []string{"video/" + codec.Video}
+	if !codec.NoBackup {
+		codecs = append(codecs, "video/vp8")
+	}
+	listed, err := s.LiveKit.listedTracks(ctx, room, peer.Identity)
+	require.NoError(t, err)
+	require.Contains(t, listed, cam.SID)
+	assert.Equal(t, codecs, publicationCodecs(listed[cam.SID]), "the codecs LiveKit lists")
+	assert.Equal(t, layerSizes(bbbCameraLayers), layerSizes(listedLayers(ctx, t, s.LiveKit, room, cam.SID, codecs[0])),
+		"camera: the %s layers LiveKit lists", codec.Video)
 
-	// LiveKit asks h for a key frame each time it takes h.
+	// LiveKit asks h for a key frame about once a second, until it takes h.
 	hPLIs := func() int {
 		st, ok := peer.SenderStats(cam.SID)["h"]
 		require.True(t, ok, "camera: no outbound-rtp stats for h")
@@ -58,11 +73,14 @@ func TestBrowserH264CameraDecodesAcrossALayerSwitch(t *testing.T) {
 	// The waits poll on the test's goroutine, as testBrowserSimulcast's do.
 	waitForH := func(after int, what string) {
 		deadline := time.Now().Add(upSwitchWait)
-		for hPLIs() <= after {
-			require.True(t, time.Now().Before(deadline), "LiveKit did not take h %s", what)
+		plis, since := after, time.Now()
+		for plis == after || time.Since(since) < onH {
+			require.True(t, time.Now().Before(deadline), "LiveKit did not take h %s, or requests to h go on", what)
 			time.Sleep(250 * time.Millisecond)
+			if n := hPLIs(); n != plis {
+				plis, since = n, time.Now()
+			}
 		}
-		time.Sleep(onH)
 	}
 
 	before := hPLIs()
@@ -77,7 +95,7 @@ func TestBrowserH264CameraDecodesAcrossALayerSwitch(t *testing.T) {
 	restored := time.Now()
 	waitForH(before, "back")
 
-	_, err := s.Driver.StopAndWait(ctx, rec.SessionID)
+	_, err = s.Driver.StopAndWait(ctx, rec.SessionID)
 	require.NoError(t, err)
 
 	for rid, st := range peer.SenderStats(cam.SID) {
@@ -85,22 +103,22 @@ func TestBrowserH264CameraDecodesAcrossALayerSwitch(t *testing.T) {
 	}
 
 	p := placeOnCaptureClock(ctx, t, s, "camera", rec, cam.SID)
-	mkv := p.Out.WebM
-	t.Logf("mkv: blocks=%d h264Keyframes=%d size=%dx%d pts=[%d,%d] maxGap=%dms",
-		mkv.Blocks, mkv.H264Keyframes, mkv.Width, mkv.Height, mkv.FirstPTS, mkv.LastPTS, mkv.MaxGapMs)
-	require.Equal(t, oracle.CodecH264, mkv.Codec)
-	assert.NoError(t, mkv.CheckH264())
-	assert.NoError(t, mkv.CheckMonotonic())
+	webm := p.Out.WebM
+	t.Logf("%s: blocks=%d keyFrames=%d size=%dx%d pts=[%d,%d] maxGap=%dms",
+		codec.Video, webm.Blocks, codecKeyFrames(t, webm), webm.Width, webm.Height, webm.FirstPTS, webm.LastPTS, webm.MaxGapMs)
+	checkTrackCodec(t, corpus.Codec(codec.Video), webm)
+	assert.NoError(t, webm.CheckMonotonic())
 	t.Logf("camera: %d blocks repeat an earlier block's PTS", assertRepeatsHoldOneFrame(t, "camera", p))
+	assertScreenFramesWritten(t, p.Out, stopTailFrames)
 
-	require.GreaterOrEqual(t, len(mkv.PTS), 2, "blocks")
-	last := time.Duration(mkv.PTS[len(mkv.PTS)-1]-mkv.PTS[len(mkv.PTS)-2]) * time.Millisecond
-	span := time.Duration(mkv.LastPTS-mkv.FirstPTS)*time.Millisecond + last
+	require.GreaterOrEqual(t, len(webm.PTS), 2, "blocks")
+	last := time.Duration(webm.PTS[len(webm.PTS)-1]-webm.PTS[len(webm.PTS)-2]) * time.Millisecond
+	span := time.Duration(webm.LastPTS-webm.FirstPTS)*time.Millisecond + last
 	t.Run("ffmpeg", func(t *testing.T) {
-		checkDecodes(t, rec.Path, mkv.Blocks, span, time.Duration(mkv.MaxGapMs)*time.Millisecond)
+		checkDecodes(t, rec.Path, webm.Blocks, span, time.Duration(webm.MaxGapMs)*time.Millisecond)
 
-		// The size of each picture, one per block: baseline H.264 decodes
-		// in the order it is sent.
+		// The size of each picture, one per block: baseline H.264 and VP9
+		// decode in the order they are sent.
 		out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0",
 			"-show_entries", "frame=width,height", "-of", "csv=p=0:s=x", rec.Path).Output()
 		require.NoError(t, err, "ffprobe frame sizes")

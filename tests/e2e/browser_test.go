@@ -466,6 +466,9 @@ type CameraCodec struct {
 	// Backup is livekit-client's backup codec, e.g. "h264". Empty keeps
 	// its default, VP8.
 	Backup string
+	// ScalabilityMode is livekit-client's scalabilityMode, e.g. "L1T3". Empty
+	// keeps its default.
+	ScalabilityMode string
 }
 
 // PublishBBBCamera is PublishBBBCameraCapturing with the profile's capture.
@@ -523,6 +526,9 @@ func (p *BrowserPeer) publishBBBCamera(name, profile string, capture CameraCaptu
 	}
 	if codec.Backup != "" {
 		args["backupCodec"] = map[string]any{"codec": codec.Backup}
+	}
+	if codec.ScalabilityMode != "" {
+		args["scalabilityMode"] = codec.ScalabilityMode
 	}
 	p.b.call("publishBBBCamera", args, &cam)
 	p.waitListed(cam.TrackSid, true)

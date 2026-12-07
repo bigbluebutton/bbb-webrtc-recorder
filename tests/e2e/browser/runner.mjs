@@ -232,10 +232,10 @@ const methods = {
   // one, three at most, become simulcast layers; a hidden profile is
   // published alone.
   //
-  // previewMs is CameraCapture.Preview; videoCodec and backupCodec are
-  // CameraCodec's.
-  async publishBBBCamera({ peer, name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec }) {
-    return page(peer).evaluate(async ({ name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec }) => {
+  // previewMs is CameraCapture.Preview; videoCodec, backupCodec and
+  // scalabilityMode are CameraCodec's.
+  async publishBBBCamera({ peer, name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec, scalabilityMode }) {
+    return page(peer).evaluate(async ({ name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec, scalabilityMode }) => {
       const { Track, VideoPreset } = window.LivekitClient;
       const profile = profiles.find((p) => p.id === profileId);
       if (!profile) throw new Error(`no camera profile ${profileId}`);
@@ -281,6 +281,7 @@ const methods = {
         dtx: true,
         videoCodec: videoCodec ?? 'vp8',
         ...(backupCodec === undefined ? {} : { backupCodec }),
+        scalabilityMode,
         degradationPreference: 'balanced',
         simulcast: presets.length > 1,
         videoEncoding,
@@ -298,7 +299,7 @@ const methods = {
         capture: { width: capture.width, height: capture.height, frameRate: capture.frameRate },
         encodings,
       };
-    }, { name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec });
+    }, { name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec, scalabilityMode });
   },
 
   // See UnpublishCamera in browser_test.go.
