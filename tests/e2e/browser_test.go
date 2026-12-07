@@ -292,6 +292,26 @@ func (b *Browser) join(room, identity string, roomOptions map[string]any) *Brows
 	return &BrowserPeer{Identity: identity, b: b, room: room}
 }
 
+// RemoveHeaderExtension removes the RTP header extension uri from the page's
+// later offers, so the page sends its tracks without it. Call it before the
+// first publish.
+func (p *BrowserPeer) RemoveHeaderExtension(uri string) {
+	p.b.t.Helper()
+
+	p.b.call("removeHeaderExtension", map[string]any{"peer": p.Identity, "uri": uri}, nil)
+}
+
+// HeaderExtensions returns the URIs of the RTP header extensions the page
+// sends the track sid with.
+func (p *BrowserPeer) HeaderExtensions(sid string) []string {
+	p.b.t.Helper()
+
+	var uris []string
+	p.b.call("headerExtensions", map[string]any{"peer": p.Identity, "trackSid": sid}, &uris)
+
+	return uris
+}
+
 // BrowserTrack is a track a BrowserPeer published.
 type BrowserTrack struct {
 	SID string

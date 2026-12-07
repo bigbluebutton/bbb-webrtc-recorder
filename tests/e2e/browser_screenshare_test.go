@@ -220,16 +220,16 @@ func joinViewer(t *testing.T, s *Stack, room, identity, sid string) <-chan struc
 	return subscribed
 }
 
-// screenFrame is an H.264 frame in a trace.
+// screenFrame is an H.264 or VP9 frame in a trace.
 type screenFrame struct {
 	TS      uint32
 	Packets int
 	Bytes   int
-	// Key reports that its first packet starts with an SPS, as LiveKit
-	// detects a key frame.
+	// Key reports that its first packet starts a key frame, by LiveKit's own
+	// test: in H.264, that packet starts with an SPS.
 	Key bool
-	// Complete reports that its first packet starts a NAL unit, and that
-	// every packet from it to the marker was read.
+	// Complete reports that its first packet starts a NAL unit, or a VP9
+	// frame, and that every packet from it to the marker was read.
 	Complete bool
 	// Span is the time from its first packet read to its last. The jitter
 	// buffer drops the frame when Span reaches its latency.
@@ -246,8 +246,9 @@ type screenFrame struct {
 //
 // The samples follow the vendored jitter buffer
 // (third_party/media-sdk/jitter). A sample runs from a packet that starts a
-// NAL unit to the next marker, with no sequence gap (isComplete). The
-// buffer counts its latency from the sample's first packet (popReady).
+// NAL unit, or a VP9 frame, to the next marker, with no sequence gap
+// (isComplete). The buffer counts its latency from the sample's first packet
+// (popReady).
 //
 // LiveKit cuts a frame at a layer switch, and sends the new layer's key
 // frame right after it with no sequence gap. The cut frame has no marker,
@@ -264,9 +265,28 @@ type screenFrame struct {
 // reaches a sample: the buffer drops padding until its first sample. The
 // test takes padding from the first media read on, which can only lengthen
 // a sample.
+//
+// In VP9 such padding starts no frame. The buffer holds the frame behind it
+// for the latency, then drops the padding and asks for a key frame.
+//
 // Padding with no payload is a sample of its own (paddingDepacketizer in
 // trackbuffer.go).
-func screenFramesRead(tr *corpus.Trace) []screenFrame {
+func screenFramesRead(t *testing.T, tr *corpus.Trace) []screenFrame {
+	t.Helper()
+
+	var startsSample, startsKeyFrame func(payload []byte) bool
+	var padHold time.Duration
+	switch tr.Header.Codec {
+	case corpus.CodecH264:
+		startsSample, startsKeyFrame = (&codecs.H264Packet{}).IsPartitionHead, lkcodec.IsH264KeyFrame
+	case corpus.CodecVP9:
+		startsSample = (&codecs.VP9Packet{}).IsPartitionHead
+		startsKeyFrame = func(payload []byte) bool { return lkcodec.IsVP9KeyFrame(nil, payload) }
+		padHold = videoJitterLatency
+	default:
+		require.FailNow(t, "no frame starts", "codec %q", tr.Header.Codec)
+	}
+
 	type frameReads struct {
 		first, last int64  // µs
 		head, tail  uint16 // the lowest and highest sequence numbers read
@@ -287,7 +307,7 @@ func screenFramesRead(tr *corpus.Trace) []screenFrame {
 		read[r.Seq] = true
 		if r.Pad {
 			if len(r.Pay) > 0 && len(order) > 0 {
-				pads[r.Seq] = r.AtUs
+				pads[r.Seq] = r.AtUs - padHold.Microseconds()
 			}
 
 			continue
@@ -312,10 +332,10 @@ func screenFramesRead(tr *corpus.Trace) []screenFrame {
 		}
 	}
 
-	// readUpTo reports whether f's first packet starts a NAL unit, and
-	// every packet from it to last was read.
+	// readUpTo reports whether f's first packet starts a sample, and every
+	// packet from it to last was read.
 	readUpTo := func(f *frameReads, last uint16) bool {
-		if !(&codecs.H264Packet{}).IsPartitionHead(f.headPay) {
+		if !startsSample(f.headPay) {
 			return false
 		}
 		for seq := f.head; seq != last; seq++ {
@@ -350,7 +370,7 @@ func screenFramesRead(tr *corpus.Trace) []screenFrame {
 	for _, ts := range order {
 		f := frames[ts]
 		sf := screenFrame{
-			TS: ts, Packets: len(f.lens), Key: lkcodec.IsH264KeyFrame(f.headPay),
+			TS: ts, Packets: len(f.lens), Key: startsKeyFrame(f.headPay),
 			Complete:   f.marked && readUpTo(f, f.marker),
 			Span:       time.Duration(f.last-f.first) * time.Microsecond,
 			SampleSpan: time.Duration(f.last-sampleFirst(f.head, f.first)) * time.Microsecond,
@@ -367,43 +387,58 @@ func screenFramesRead(tr *corpus.Trace) []screenFrame {
 // TestScreenFrameSamples checks the samples screenFramesRead finds on a
 // synthetic trace. It runs without a browser.
 func TestScreenFrameSamples(t *testing.T) {
-	var records []corpus.Record
-	add := func(atMs int64, seq uint16, ts uint32, marker, pad bool, pay ...byte) {
-		records = append(records, corpus.Record{
-			T: corpus.RecordRTP, AtUs: atMs * 1000, Seq: seq, TS: ts, M: marker, Pad: pad, PLen: len(pay), Pay: pay,
+	for _, c := range []struct {
+		codec                             corpus.Codec
+		keyStart, keyEnd, delta, cutDelta []byte
+		afterPadding                      time.Duration // the sample of the frame after padding with a payload
+	}{
+		{corpus.CodecH264, []byte{0x67, 0x42}, []byte{0x65, 0x88}, []byte{0x41, 0x9a}, []byte{0x7c, 0x85}, 50 * time.Millisecond},
+		{corpus.CodecVP9, []byte{0x08, 0x82}, []byte{0x04, 0x00}, []byte{0x4c, 0x86}, []byte{0x48, 0x86}, videoJitterLatency + 50*time.Millisecond},
+	} {
+		t.Run(string(c.codec), func(t *testing.T) {
+			var records []corpus.Record
+			add := func(atMs int64, seq uint16, ts uint32, marker, pad bool, pay ...byte) {
+				records = append(records, corpus.Record{
+					T: corpus.RecordRTP, AtUs: atMs * 1000, Seq: seq, TS: ts, M: marker, Pad: pad, PLen: len(pay), Pay: pay,
+				})
+			}
+			padding := make([]byte, 255)
+
+			add(0, 1, 900, false, true, padding...)
+			add(100, 2, 1000, false, false, c.keyStart...)
+			add(150, 3, 1000, true, false, c.keyEnd...)
+			// Two cut frames, then a key frame.
+			add(200, 4, 2000, false, false, c.cutDelta...)
+			add(250, 5, 2001, false, false, c.cutDelta...)
+			add(300, 6, 2002, false, false, c.keyStart...)
+			add(700, 7, 2002, true, false, c.keyEnd...)
+			add(800, 8, 2002, false, true, padding...)
+			add(850, 9, 3000, true, false, c.delta...)
+			add(900, 10, 3000, false, true)
+			add(950, 11, 4000, true, false, c.delta...)
+			// A cut frame, then a sequence gap: 13 is never read.
+			add(1000, 12, 5000, false, false, c.cutDelta...)
+			add(1100, 14, 6000, true, false, c.delta...)
+
+			samples := map[uint32]time.Duration{}
+			var keys []uint32
+			for _, f := range screenFramesRead(t, &corpus.Trace{Header: corpus.Header{Codec: c.codec}, Records: records}) {
+				if f.Complete {
+					samples[f.TS] = f.SampleSpan
+				}
+				if f.Key {
+					keys = append(keys, f.TS)
+				}
+				if f.TS == 2002 {
+					assert.Equal(t, 400*time.Millisecond, f.Span, "the key frame's own span")
+				}
+			}
+			assert.Equal(t, map[uint32]time.Duration{
+				1000: 50 * time.Millisecond, 2002: 500 * time.Millisecond, 3000: c.afterPadding, 4000: 0, 6000: 0,
+			}, samples, "the sample spans of the complete frames")
+			assert.Equal(t, []uint32{1000, 2002}, keys, "the key frames")
 		})
 	}
-	sps, idr, delta, fuStart := []byte{0x67, 0x42}, []byte{0x65, 0x88}, []byte{0x41, 0x9a}, []byte{0x7c, 0x85}
-	padding := make([]byte, 255)
-
-	add(0, 1, 900, false, true, padding...)
-	add(100, 2, 1000, false, false, sps...)
-	add(150, 3, 1000, true, false, idr...)
-	// Two cut frames, then a key frame.
-	add(200, 4, 2000, false, false, fuStart...)
-	add(250, 5, 2001, false, false, fuStart...)
-	add(300, 6, 2002, false, false, sps...)
-	add(700, 7, 2002, true, false, idr...)
-	add(800, 8, 2002, false, true, padding...)
-	add(850, 9, 3000, true, false, delta...)
-	add(900, 10, 3000, false, true)
-	add(950, 11, 4000, true, false, delta...)
-	// A cut frame, then a sequence gap: 13 is never read.
-	add(1000, 12, 5000, false, false, fuStart...)
-	add(1100, 14, 6000, true, false, delta...)
-
-	samples := map[uint32]time.Duration{}
-	for _, f := range screenFramesRead(&corpus.Trace{Records: records}) {
-		if f.Complete {
-			samples[f.TS] = f.SampleSpan
-		}
-		if f.TS == 2002 {
-			assert.Equal(t, 400*time.Millisecond, f.Span, "the key frame's own span")
-		}
-	}
-	assert.Equal(t, map[uint32]time.Duration{
-		1000: 50 * time.Millisecond, 2002: 500 * time.Millisecond, 3000: 50 * time.Millisecond, 4000: 0, 6000: 0,
-	}, samples, "the sample spans of the complete frames")
 }
 
 // assertScreenFramesWritten checks the frames of out's trace, which must
@@ -428,7 +463,7 @@ func assertScreenFramesWritten(t *testing.T, out *Output, stopTailFrames int) {
 	t.Helper()
 
 	written := map[uint32]bool{}
-	for _, b := range pairBlocks(t, out.FilePath, readFrames(t, out.Trace), out.Trace.Header.ClockRate) {
+	for _, b := range pairBlocks(t, out, readFrames(t, out.Trace)) {
 		written[b.Frame.TS] = true
 	}
 
@@ -436,7 +471,7 @@ func assertScreenFramesWritten(t *testing.T, out *Output, stopTailFrames int) {
 	var slowest time.Duration
 	var missing []string
 	started, dropped := false, false
-	for _, f := range screenFramesRead(out.Trace) {
+	for _, f := range screenFramesRead(t, out.Trace) {
 		isSlow := f.Complete && f.SampleSpan >= slowFrameSpan
 		if f.Complete {
 			complete, slowest = complete+1, max(slowest, f.SampleSpan)

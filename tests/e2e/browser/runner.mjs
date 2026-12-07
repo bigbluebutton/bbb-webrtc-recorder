@@ -112,6 +112,31 @@ const methods = {
     return {};
   },
 
+  // See RemoveHeaderExtension in browser_test.go. livekit-client sends LiveKit
+  // the same object it sets as the local description.
+  async removeHeaderExtension({ peer, uri }) {
+    await page(peer).evaluate(({ uri }) => {
+      const { setLocalDescription } = RTCPeerConnection.prototype;
+      RTCPeerConnection.prototype.setLocalDescription = function (desc) {
+        if (desc?.type === 'offer') {
+          const kept = (line) => !line.startsWith('a=extmap:') || !line.includes(uri);
+          desc.sdp = desc.sdp.split('\r\n').filter(kept).join('\r\n');
+        }
+
+        return setLocalDescription.call(this, desc);
+      };
+    }, { uri });
+
+    return {};
+  },
+
+  // See HeaderExtensions in browser_test.go.
+  async headerExtensions({ peer, trackSid }) {
+    return page(peer).evaluate(({ trackSid }) => (
+      window.e2eSender(trackSid).getParameters().headerExtensions.map((e) => e.uri)
+    ), { trackSid });
+  },
+
   // See PublishBBBMic in browser_test.go. The page keeps the capture's
   // stream, for unmuteBBBMic to publish again.
   async publishBBBMic({ peer, name }) {
