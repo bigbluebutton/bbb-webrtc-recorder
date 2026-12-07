@@ -252,6 +252,35 @@ type screenFrame struct {
 	SampleSpan time.Duration
 }
 
+// paddingInFirstFrame returns the sequence numbers of the padding between
+// tr's first media packet and its first marker.
+//
+// The jitter buffer drops padding until its first sample, so this padding
+// leaves a gap in the first frame. The buffer drops that frame after its
+// latency, and asks for a key frame.
+func paddingInFirstFrame(tr *corpus.Trace) map[uint16]bool {
+	var first, marker uint16
+	media, marked := false, false
+	for _, r := range tr.Records {
+		if r.T != corpus.RecordRTP || r.Pad || marked {
+			continue
+		}
+		if !media || int16(r.Seq-first) < 0 {
+			first, media = r.Seq, true
+		}
+		marker, marked = r.Seq, r.M
+	}
+
+	inside := map[uint16]bool{}
+	for _, r := range tr.Records {
+		if r.T == corpus.RecordRTP && r.Pad && int16(r.Seq-first) > 0 && int16(r.Seq-marker) < 0 {
+			inside[r.Seq] = true
+		}
+	}
+
+	return inside
+}
+
 // screenFramesRead returns the frames of tr in the order of their first
 // reads. A packet read again, e.g. over RTX, counts at its first read.
 //
@@ -273,9 +302,9 @@ type screenFrame struct {
 //
 // LiveKit 1.13.5 to 1.13.9 give padding a payload, which the buffer also
 // takes as a NAL unit with no marker. Padding read before any media never
-// reaches a sample: the buffer drops padding until its first sample. The
-// test takes padding from the first media read on, which can only lengthen
-// a sample.
+// reaches a sample, and padding inside the first frame leaves a gap there
+// (see paddingInFirstFrame). The test takes other padding from the first
+// media read on, which can only lengthen a sample.
 //
 // In VP9 such padding starts no frame. The buffer holds the frame behind it
 // for the latency, then drops the padding and asks for a key frame.
@@ -307,12 +336,13 @@ func screenFramesRead(t *testing.T, tr *corpus.Trace) []screenFrame {
 		lens        map[uint16]int // payload length by sequence number
 	}
 
-	read := map[uint16]bool{} // media and padding
+	dropped := paddingInFirstFrame(tr)
+	read := map[uint16]bool{} // media, and padding outside the first frame
 	var order []uint32
 	frames := map[uint32]*frameReads{}
 	pads := map[uint16]int64{} // the reads of padding with a payload, by sequence number
 	for _, r := range tr.Records {
-		if r.T != corpus.RecordRTP || read[r.Seq] {
+		if r.T != corpus.RecordRTP || read[r.Seq] || dropped[r.Seq] {
 			continue
 		}
 		read[r.Seq] = true
@@ -448,6 +478,29 @@ func TestScreenFrameSamples(t *testing.T) {
 				1000: 50 * time.Millisecond, 2002: 500 * time.Millisecond, 3000: c.afterPadding, 4000: 0, 6000: 0,
 			}, samples, "the sample spans of the complete frames")
 			assert.Equal(t, []uint32{1000, 2002}, keys, "the key frames")
+
+			// Padding before, inside and after the first frame.
+			records = []corpus.Record{{T: corpus.RecordPLI}}
+			add(0, 1, 900, false, true)
+			add(50, 2, 900, false, true)
+			// 4 and 5 are read before 3, and 7 after 8.
+			add(90, 4, 1000, false, true)
+			add(95, 5, 1000, false, false, c.keyEnd...)
+			add(100, 3, 1000, false, false, c.keyStart...)
+			add(120, 6, 1000, false, true, padding...)
+			add(150, 8, 1000, true, false, c.keyEnd...)
+			add(160, 7, 1000, false, true)
+			add(200, 9, 1000, false, true)
+			add(300, 10, 2000, false, false, c.keyStart...)
+			add(350, 11, 2000, true, false, c.keyEnd...)
+
+			tr := &corpus.Trace{Header: corpus.Header{Codec: c.codec}, Records: records}
+			assert.Equal(t, map[uint16]bool{4: true, 6: true, 7: true}, paddingInFirstFrame(tr), "the padding inside the first frame")
+			complete := map[uint32]bool{}
+			for _, f := range screenFramesRead(t, tr) {
+				complete[f.TS] = f.Complete
+			}
+			assert.Equal(t, map[uint32]bool{1000: false, 2000: true}, complete, "the complete frames")
 		})
 	}
 }
@@ -456,8 +509,8 @@ func TestScreenFrameSamples(t *testing.T) {
 // hold whole payloads (fullTracePayloads), against its file.
 //
 // A complete frame is slow when its SampleSpan is slowFrameSpan or more.
-// Only then may the recorder send a packet_drop request, and a slow frame
-// may be missing from the file.
+// Only a slow frame, or padding in the first frame, may make the recorder
+// send a packet_drop request. A slow frame may be missing from the file.
 //
 // The file must hold every complete key frame whose own Span is under
 // slowFrameSpan, from the first one read. This includes a slow key frame,
@@ -520,9 +573,13 @@ func assertScreenFramesWritten(t *testing.T, out *Output, stopTailFrames int) {
 		out.ReadFrames, complete, slow, out.WebM.Blocks, unwritable, required, len(missing), slowest)
 	assert.Positive(t, required, "complete key frames that arrived within %v", slowFrameSpan)
 	assert.Empty(t, missing, "complete key frames that arrived within %v but are not in the file", slowFrameSpan)
-	// With a slow frame in the run, packet_drop requests are not counted.
-	if slow == 0 {
-		assert.Zero(t, out.PLIs[reasonPacketDrop], "packet_drop key frame requests with no frame slower than %v", slowFrameSpan)
+	padding := len(paddingInFirstFrame(out.Trace))
+	if padding > 0 {
+		t.Logf("padding packets in the first frame: %d", padding)
+	}
+	if slow == 0 && padding == 0 {
+		assert.Zero(t, out.PLIs[reasonPacketDrop],
+			"packet_drop key frame requests with no frame slower than %v, and no padding in the first frame", slowFrameSpan)
 	}
 	assert.LessOrEqual(t, out.WebM.Blocks, out.ReadFrames, "frames written but never read")
 	assert.LessOrEqual(t, out.ReadFrames-out.WebM.Blocks, stopTailFrames+unwritable, "frames read but not written")
