@@ -196,6 +196,56 @@ func TestSubscribeToTracksKeepsTheRequestOrder(t *testing.T) {
 	}
 }
 
+// A primary codec the recorder cannot write fails the start before any track
+// is subscribed, with a backup or not.
+func TestSubscribeToTracksFailsOnAPrimaryTheRecorderCannotWrite(t *testing.T) {
+	camera := func(codecs ...string) *livekit.TrackInfo {
+		info := &livekit.TrackInfo{
+			Sid: "TR_camera", Type: livekit.TrackType_VIDEO, Source: livekit.TrackSource_CAMERA, MimeType: codecs[0],
+		}
+		for _, c := range codecs {
+			info.Codecs = append(info.Codecs, &livekit.SimulcastCodecInfo{MimeType: c})
+		}
+
+		return info
+	}
+	mic := &livekit.TrackInfo{
+		Sid: "TR_mic", Type: livekit.TrackType_AUDIO, Source: livekit.TrackSource_MICROPHONE, MimeType: "audio/red",
+	}
+	for _, c := range []struct {
+		name   string
+		camera *livekit.TrackInfo
+		codecs []string
+	}{
+		{"AV1", camera("video/AV1"), nil},
+		{"H.265", camera("video/H265"), nil},
+		{"AV1 with a VP8 backup", camera("video/AV1", "video/VP8"), nil},
+		{"VP8", camera("video/VP8"), []string{"audio/opus", "video/vp8"}},
+		{"VP8 with an AV1 backup", camera("video/VP8", "video/AV1"), []string{"audio/opus", "video/vp8"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			trackIDs := []string{"TR_mic", "TR_camera"}
+			h, subscribed := subscribeHarness(t, newPushRecorder(), trackIDs...)
+			h.w.room = lksdk.NewRoom(nil)
+			h.w.room.OnParticipantUpdate([]*livekit.ParticipantInfo{
+				{Sid: "PA_publisher", Identity: "publisher", Tracks: []*livekit.TrackInfo{mic, c.camera}},
+			})
+
+			_, err := h.w.subscribeToTracks(trackIDs)
+			if c.codecs == nil {
+				// The requester compares the whole text.
+				require.EqualError(t, err, "unsupported codec")
+				assert.Empty(t, *subscribed)
+
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, trackIDs, *subscribed)
+			assert.Equal(t, c.codecs, h.w.Codecs())
+		})
+	}
+}
+
 // A codec has one spelling in the stats file, LiveKit's, whether the
 // publication or the subscribed codec names it.
 func TestGetStatsSpellsTheCodecAsLiveKitDoes(t *testing.T) {

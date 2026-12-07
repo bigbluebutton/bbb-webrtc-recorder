@@ -42,6 +42,11 @@ const (
 	mimeTypeRED = "audio/red"
 )
 
+// errUnsupportedCodec fails a start when the primary codec of a requested
+// publication is one the recorder cannot write. The requester can match the
+// whole text to stop retrying, so the text does not name the codec.
+var errUnsupportedCodec = errors.New("unsupported codec")
+
 const (
 	TrackKindVideo TrackKind = "video"
 	TrackKindAudio TrackKind = "audio"
@@ -848,7 +853,16 @@ func (w *LiveKitWebRTC) subscribeToTracks(trackIds []string) (subscribedTrackPub
 	// subscription can set the codec.
 	infos := make([]*livekit.TrackInfo, 0, len(toSubscribe))
 	for _, pub := range toSubscribe {
-		infos = append(infos, pub.TrackInfo())
+		info := pub.TrackInfo()
+		if listed := trackCodecs(info); len(listed) > 0 {
+			if _, ok := recorder.CodecFor(listed[0]); !ok {
+				log.WithField("session", w.ctx.Value("session")).
+					Errorf("Unsupported codec: %s is published in %s", pub.SID(), listed[0])
+
+				return nil, errUnsupportedCodec
+			}
+		}
+		infos = append(infos, info)
 	}
 
 	format, codecs := recordingCodecs(infos)
