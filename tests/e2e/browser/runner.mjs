@@ -339,8 +339,8 @@ const methods = {
   // share() in bigbluebutton-html5's imports/api/screenshare/client/bridge/livekit.ts:
   // the last preset is screenShareEncoding, the others are
   // screenShareSimulcastLayers.
-  async publishScreenCanvas({ peer, name, width, height, fps, videoCodec, presets }) {
-    return page(peer).evaluate(async ({ name, width, height, fps, videoCodec, presets }) => {
+  async publishScreenCanvas({ peer, name, width, height, fps, videoCodec, scalabilityMode, presets }) {
+    return page(peer).evaluate(async ({ name, width, height, fps, videoCodec, scalabilityMode, presets }) => {
       const { Track, VideoPreset } = window.LivekitClient;
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -431,6 +431,7 @@ const methods = {
       const preset = (p) => new VideoPreset(p.width, p.height, p.maxBitrate, p.maxFramerate, 'medium');
       const pub = await window.e2eRoom.localParticipant.publishTrack(track, {
         videoCodec,
+        scalabilityMode: scalabilityMode || undefined,
         simulcast: true,
         screenShareEncoding: preset(presets[presets.length - 1]).encoding,
         screenShareSimulcastLayers: presets.slice(0, -1).map(preset),
@@ -439,7 +440,7 @@ const methods = {
       });
 
       return { trackSid: pub.trackSid };
-    }, { name, width, height, fps, videoCodec, presets });
+    }, { name, width, height, fps, videoCodec, scalabilityMode, presets });
   },
 
   // See DrawScreen in browser_test.go.

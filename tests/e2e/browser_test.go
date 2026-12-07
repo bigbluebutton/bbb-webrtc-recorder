@@ -592,17 +592,19 @@ var bbbScreenPresets = []ScreenPreset{
 
 // PublishBBBScreenCanvas publishes a width x height canvas, captured at
 // bbbScreenCaptureFPS, as BBB's client publishes a screen share
-// (imports/api/screenshare/client/bridge/livekit.ts) with publishOptions'
-// videoCodec set to videoCodec. It is simulcast, with bbbScreenPresets and
-// livekit-client's default VP8 backup. The canvas shows a slide; DrawScreen
-// shows others. It waits until LiveKit lists the track.
-func (p *BrowserPeer) PublishBBBScreenCanvas(name string, width, height int, videoCodec string) *BrowserTrack {
+// (imports/api/screenshare/client/bridge/livekit.ts). publishOptions gets
+// videoCodec, and scalabilityMode unless empty. It is simulcast, with
+// bbbScreenPresets and livekit-client's default VP8 backup.
+//
+// The canvas shows a slide; DrawScreen shows others. PublishBBBScreenCanvas
+// returns once LiveKit lists the track.
+func (p *BrowserPeer) PublishBBBScreenCanvas(name string, width, height int, videoCodec, scalabilityMode string) *BrowserTrack {
 	p.b.t.Helper()
 
 	var published struct{ TrackSid string }
 	p.b.call("publishScreenCanvas", map[string]any{
 		"peer": p.Identity, "name": name, "width": width, "height": height,
-		"fps": bbbScreenCaptureFPS, "videoCodec": videoCodec, "presets": bbbScreenPresets,
+		"fps": bbbScreenCaptureFPS, "videoCodec": videoCodec, "scalabilityMode": scalabilityMode, "presets": bbbScreenPresets,
 	}, &published)
 	p.waitListed(published.TrackSid, true)
 

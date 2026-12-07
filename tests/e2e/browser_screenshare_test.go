@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
-	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/google/uuid"
 	lkcodec "github.com/livekit/mediatransportutil/pkg/codec"
 	"github.com/livekit/protocol/livekit"
@@ -60,6 +59,12 @@ const (
 func TestBrowserH264ScreenShare(t *testing.T) {
 	RequireBrowser(t)
 
+	checkBrowserScreenShare(t, corpus.CodecH264, "")
+}
+
+// checkBrowserScreenShare runs TestBrowserH264ScreenShare's scenario, with its
+// checks, on a screen share in codec with livekit-client's scalabilityMode.
+func checkBrowserScreenShare(t *testing.T, codec corpus.Codec, scalabilityMode string) {
 	const (
 		width, height = 1920, 1080
 		// A new screen this often, as a presenter moves through slides and
@@ -84,9 +89,10 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 	)
 
 	s := NewStack(t, StackOptions{RecorderConfig: fullTracePayloads(t)})
-	room := "e2e-browser-h264-screen-" + uuid.NewString()[:8]
+	mime := "video/" + string(codec)
+	room := "e2e-browser-screen-" + uuid.NewString()[:8]
 	peer := s.NewBrowser().JoinAsBBB(room, "e2e-presenter")
-	screen := peer.PublishBBBScreenCanvas("screenshare", width, height, "h264")
+	screen := peer.PublishBBBScreenCanvas("screenshare", width, height, string(codec), scalabilityMode)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -95,7 +101,13 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, listed, screen.SID)
 	assert.Equal(t, livekit.TrackSource_SCREEN_SHARE, listed[screen.SID].Source, "the source LiveKit lists")
-	assert.Equal(t, []string{mimeH264, "video/vp8"}, publicationCodecs(listed[screen.SID]), "the codecs LiveKit lists")
+	require.Equal(t, []string{mime, "video/vp8"}, publicationCodecs(listed[screen.SID]), "the codecs LiveKit lists")
+	// Without scalabilityMode, LiveKit takes VP9 for one SVC stream.
+	mode := livekit.VideoLayer_ONE_SPATIAL_LAYER_PER_STREAM
+	if codec == corpus.CodecVP9 && scalabilityMode == "" {
+		mode = livekit.VideoLayer_MULTIPLE_SPATIAL_LAYERS_PER_STREAM
+	}
+	assert.Equal(t, mode, listed[screen.SID].Codecs[0].VideoLayerMode, "the layer mode LiveKit lists")
 
 	// livekit-client signals bbbScreenPresets as q and h, at the capture's
 	// size: both presets are larger.
@@ -103,8 +115,8 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 		{Quality: livekit.VideoQuality_LOW, Width: width, Height: height, Bitrate: uint32(bbbScreenPresets[0].MaxBitrate)},
 		{Quality: livekit.VideoQuality_MEDIUM, Width: width, Height: height, Bitrate: uint32(bbbScreenPresets[1].MaxBitrate)},
 	}
-	assert.Equal(t, layerSizes(layers), layerSizes(listedLayers(ctx, t, s.LiveKit, room, screen.SID, webrtc.MimeTypeH264)),
-		"the H.264 layers LiveKit lists")
+	assert.Equal(t, layerSizes(layers), layerSizes(listedLayers(ctx, t, s.LiveKit, room, screen.SID, mime)),
+		"the %s layers LiveKit lists", mime)
 
 	// LiveKit can ask either layer for a key frame. The count does not tell
 	// which subscriber a request is for, so any request passes the check.
@@ -118,7 +130,7 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 	}
 
 	rec := record(ctx, t, s, room, screen.SID)
-	assert.Equal(t, []string{mimeH264}, rec.Codecs, "startRecordingResponse codecs")
+	assert.Equal(t, []string{mime}, rec.Codecs, "startRecordingResponse codecs")
 
 	next := time.Now()
 	for scene := 1; scene <= screens; scene++ {
@@ -160,37 +172,36 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 		t.Logf("sender %q: %s by %s, %d packets, %d PLIs", rid, st.Codec, st.EncoderImplementation, st.PacketsSent, st.PLICount)
 		if st.PacketsSent > 0 {
 			sent = true
-			assert.True(t, strings.EqualFold(mimeH264, st.Codec), "sender %q codec %s", rid, st.Codec)
+			assert.True(t, strings.EqualFold(mime, st.Codec), "sender %q codec %s", rid, st.Codec)
 		}
 	}
 	assert.True(t, sent, "Chromium sent the screen")
 
 	out := ReadOutput(t, rec, screen.SID)
-	mkv := out.WebM
-	t.Logf("mkv: blocks=%d h264Keyframes=%d size=%dx%d pts=[%d,%d] maxGap=%dms repeatedPTS=%d; trace: frames=%d plis=%v",
-		mkv.Blocks, mkv.H264Keyframes, mkv.Width, mkv.Height, mkv.FirstPTS, mkv.LastPTS, mkv.MaxGapMs,
-		len(mkv.DuplicatePTS), out.ReadFrames, out.PLIs)
+	webm := out.WebM
+	t.Logf("%s: blocks=%d keyFrames=%d size=%dx%d pts=[%d,%d] maxGap=%dms repeatedPTS=%d; trace: frames=%d plis=%v",
+		codec, webm.Blocks, codecKeyFrames(t, webm), webm.Width, webm.Height, webm.FirstPTS, webm.LastPTS, webm.MaxGapMs,
+		len(webm.DuplicatePTS), out.ReadFrames, out.PLIs)
 
-	require.Equal(t, oracle.CodecH264, mkv.Codec)
-	assert.Equal(t, fmt.Sprintf("%dx%d", width, height), fmt.Sprintf("%dx%d", mkv.Width, mkv.Height), "the track's size")
-	assert.NoError(t, mkv.CheckH264())
+	checkTrackCodec(t, codec, webm)
+	assert.Equal(t, fmt.Sprintf("%dx%d", width, height), fmt.Sprintf("%dx%d", webm.Width, webm.Height), "the track's size")
 	// Not CheckNoDuplicatePTS: LiveKit can switch the recorder's layer, and
 	// two layers' frames of one capture can then share a PTS.
-	assert.NoError(t, mkv.CheckMonotonic())
+	assert.NoError(t, webm.CheckMonotonic())
 
 	assertScreenFramesWritten(t, out, stopTailFrames)
 
-	require.GreaterOrEqual(t, len(mkv.PTS), 2, "blocks")
-	last := time.Duration(mkv.PTS[len(mkv.PTS)-1]-mkv.PTS[len(mkv.PTS)-2]) * time.Millisecond
-	span := time.Duration(mkv.LastPTS-mkv.FirstPTS)*time.Millisecond + last
+	require.GreaterOrEqual(t, len(webm.PTS), 2, "blocks")
+	last := time.Duration(webm.PTS[len(webm.PTS)-1]-webm.PTS[len(webm.PTS)-2]) * time.Millisecond
+	span := time.Duration(webm.LastPTS-webm.FirstPTS)*time.Millisecond + last
 	t.Run("ffmpeg", func(t *testing.T) {
-		checkDecodes(t, rec.Path, mkv.Blocks, span, time.Duration(mkv.MaxGapMs)*time.Millisecond)
+		checkDecodes(t, rec.Path, webm.Blocks, span, time.Duration(webm.MaxGapMs)*time.Millisecond)
 	})
 }
 
 // joinViewer joins room as a subscriber of every track, and reads what it
-// gets. It takes lksdk's default codecs, H.264 among them, as a browser
-// does, so LiveKit keeps sending H.264 (see
+// gets. It takes lksdk's default codecs, H.264 and VP9 among them, as a
+// browser does, so LiveKit keeps sending the screen share's codec (see
 // TestH264CodecRegressionStopsAsClosed). The channel it returns closes when
 // it subscribes to the track sid. It leaves when the test ends.
 func joinViewer(t *testing.T, s *Stack, room, identity, sid string) <-chan struct{} {
