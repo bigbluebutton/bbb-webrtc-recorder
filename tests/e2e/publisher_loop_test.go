@@ -212,7 +212,7 @@ func TestPublisherSendLoopKeyframeFromSchedule(t *testing.T) {
 
 	sched, err := corpus.GenerateH264(corpus.H264Options{FPS: fps, Frames: frames, KeyInterval: keyInterval})
 	require.NoError(t, err)
-	want := scheduleFrames(sched.Records, keyFrameStart(corpus.CodecH264))
+	want := scheduleFrames(sched.Records, keyFrameStart(t, corpus.CodecH264))
 
 	tr := newPubTrack(t, h264Capability, corpus.KindVideo, TrackOptions{Schedule: sched, KeyframeFromSchedule: true})
 
@@ -279,7 +279,7 @@ func TestScheduleFramesFindsKeyFrames(t *testing.T) {
 	g, err := corpus.GenerateVP8(corpus.VP8Options{FPS: 1, Frames: 2})
 	require.NoError(t, err)
 
-	frames := scheduleFrames(g.Records, keyFrameStart(corpus.CodecVP8))
+	frames := scheduleFrames(g.Records, keyFrameStart(t, corpus.CodecVP8))
 	require.Len(t, frames, 2)
 	assert.True(t, frames[0].key)
 	assert.False(t, frames[1].key)
@@ -289,8 +289,18 @@ func TestScheduleFramesFindsKeyFrames(t *testing.T) {
 		h, err := corpus.GenerateH264(corpus.H264Options{FPS: 1, Frames: 3, KeyInterval: 2, Mode0: mode0})
 		require.NoError(t, err)
 
-		frames := scheduleFrames(h.Records, keyFrameStart(corpus.CodecH264))
+		frames := scheduleFrames(h.Records, keyFrameStart(t, corpus.CodecH264))
 		require.Len(t, frames, 3)
 		assert.Equal(t, []bool{true, false, true}, []bool{frames[0].key, frames[1].key, frames[2].key}, "mode 0: %v", mode0)
+	}
+
+	// The upper layers of a VP9 key picture are inter frames.
+	for _, layers := range []int{1, 3} {
+		v, err := corpus.GenerateVP9(corpus.VP9Options{FPS: 1, Frames: 3, KeyInterval: 2, SpatialLayers: layers})
+		require.NoError(t, err)
+
+		frames := scheduleFrames(v.Records, keyFrameStart(t, corpus.CodecVP9))
+		require.Len(t, frames, 3)
+		assert.Equal(t, []bool{true, false, true}, []bool{frames[0].key, frames[1].key, frames[2].key}, "%d layers", layers)
 	}
 }

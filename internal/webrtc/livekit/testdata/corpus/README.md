@@ -11,11 +11,12 @@ Read traces for the in-process replay of the LiveKit path (read loop, `trackBuff
 - **No trace carries media.** Every payload is a header prefix that replay zero-pads to `plen`:
   - a VP8 descriptor and frame header in the `corpus.GenerateVP8` layout;
   - an Opus TOC byte;
-  - for H.264, the SPS and PPS whole, the STAP-A sizes and NAL unit headers, and the first 8 bytes of each slice past its NAL unit or FU-A header. `corpus.GenerateH264` writes a slice header that fits in them. A capture zeroes the media between the fields it keeps in a STAP-A. Replay fills the rest of an H.264 payload with bytes from its sequence number and offset instead of zeros (`fillH264Payloads`), so a writer that drops or zeroes part of a slice changes the file.
+  - for H.264, the SPS and PPS whole, the STAP-A sizes and NAL unit headers, and the first 8 bytes of each slice past its NAL unit or FU-A header. `corpus.GenerateH264` writes a slice header that fits in them. A capture zeroes the media between the fields it keeps in a STAP-A. Replay fills the rest of an H.264 payload with bytes from its sequence number and offset instead of zeros (`fillPayloads`), so a writer that drops or zeroes part of a slice changes the file.
+  - for VP9, the payload descriptor and, in a packet that starts a frame, its uncompressed header. A capture keeps 8 bytes of the frame instead where it cannot tell the header's end, as when the frame takes its size from a reference. Replay fills the rest as it does for H.264.
 - **Provenance:**
   - `synthetic`: built with the `corpus` generators and mutations. The header's `generator` field records the exact call chain.
   - `pcap-extract`: per-packet read schedules taken from header-only SRTP captures of live test runs. The header `note` says what was synthesized.
-  - `capture`: a live capture written by the LiveKit adapter with `livekit.traceCapture` enabled. Its `generator` names the payload mode; in `full` mode the trace carries the media. No seed uses it. Replay's frame tag overwrites 8 media bytes of each frame's first packet. The recorder reads them only in an audio and video file: until both tracks have a frame written, it takes a delta frame's bytes 6-9 for the video's dimensions.
+  - `capture`: a live capture written by the LiveKit adapter with `livekit.traceCapture` enabled. Its `generator` names the payload mode; in `full` mode the trace carries the media. The `vp9-chrome-*` seeds are such captures of Chrome, cut short. Replay's frame tag overwrites 8 media bytes of each frame's first packet. The recorder reads them only in an audio and video file: until both tracks have a frame written, it takes a delta frame's bytes 6-9 for the video's dimensions.
 - **Regenerating:** `go run ./internal/corpus/seedgen`, from the repository root, rewrites every synthetic and pcap-extract trace. `TestCorpusMatchesGenerator` fails when a committed trace differs from what the generator writes. The expect files are written by hand.
 
 ## Adding a seed
@@ -23,8 +24,9 @@ Read traces for the in-process replay of the LiveKit path (read loop, `trackBuff
 A seed is one or more traces plus one expect file. `TestCorpusReplay` replays every `*.expect.json` in this directory, and fails on a trace that no expect file lists.
 
 1. **Write the trace.**
-   - **Synthetic:** add a block at the end of `seeds()` in `internal/corpus/seedgen/main.go`, or of `h264Seeds()` in `h264.go` there for an H.264 seed, then run `go run ./internal/corpus/seedgen`. Build it from the `internal/corpus` generators (`GenerateVP8`, `GenerateOpus`, `GenerateH264`) and operators (`DropSeqs`, `Retransmit`, `Duplicate`, `Reorder`, `StartAt`, `EOFAt`, `MediaClock`, `SenderReports`, `Delay`, `Blackout`, `Stall`, `Pause`, `PauseOpus`, `PauseH264`, `DelayFrames`, `Switch`, `Padding`, `H264BlankClose`). Each seed takes the next SSRC, so a block inserted earlier changes every trace after it.
+   - **Synthetic:** add a block at the end of `seeds()` in `internal/corpus/seedgen/main.go`, or of `vp9Seeds()` in `vp9.go` there for a VP9 seed, then run `go run ./internal/corpus/seedgen`. Build it from the `internal/corpus` generators (`GenerateVP8`, `GenerateOpus`, `GenerateH264`, `GenerateVP9`) and operators (`DropSeqs`, `Retransmit`, `Duplicate`, `Reorder`, `StartAt`, `EOFAt`, `MediaClock`, `SenderReports`, `Delay`, `Blackout`, `Stall`, `Pause`, `PauseOpus`, `PauseH264`, `PauseVP9`, `DelayFrames`, `Switch`, `Padding`, `H264BlankClose`). Each seed takes the next SSRC, so a block inserted earlier changes every trace after it.
    - **Live capture:** run the recorder with `livekit.traceCapture` enabled and record the session. `payload: header` keeps the media out of the trace. Copy the track's `<recording>.<trackID>.trace.ndjson.gz` here under the seed's name. `seedgen` does not write it, so `TestCorpusMatchesGenerator` only checks that its provenance is `capture`. To look at a capture before making it a seed, replay it with no expect file: `go test ./internal/webrtc/livekit/ -run 'TestReplayTraces$' -v -args -corpus.replay=<trace>[,<trace>...]`, with absolute paths, logs the same `measured:` line. It replays with the recorder's defaults, so it matches a seed with `audioClockSync: true`.
+     - **Cut it short:** keep the packets that show the point, by sequence number, since a late packet is read out of order. Start at a key frame, unless the start is the point, and end at a packet with the marker. Give the trace a neutral `trackId`, and keep `epochUnixUs` and each `atUs`.
 2. **Write `<name>.expect.json`** with `v`, `class`, `intent` and `traces`, and no checks yet.
 3. **Measure:** run `go test ./internal/webrtc/livekit/ -run 'TestCorpusReplay/<name>$' -v`. It logs a `measured:` line with:
    - the requests and their times;
@@ -40,7 +42,7 @@ A seed is one or more traces plus one expect file. `TestCorpusReplay` replays ev
 
 ## Seeds
 
-The class groups the seeds that guard one defect, or a few related ones, named in the Guards column. A RED on a class-9 seed, for example, means the push-lag window defect has come back. Class 24 holds three: a mid-file blackout and a pause and resume, each for a camera and a microphone, and a camera's start stall. Class h264 holds the defects only H.264 has; an H.264 twin of a VP8 seed takes that seed's class. Each seed's expect file states its RED in `intent`.
+The class groups the seeds that guard one defect, or a few related ones, named in the Guards column. A RED on a class-9 seed, for example, means the push-lag window defect has come back. Class 24 holds three: a mid-file blackout and a pause and resume, each for a camera and a microphone, and a camera's start stall. An H.264 or VP9 seed that guards a VP8 seed's defect takes that seed's class; classes h264 and vp9 hold the others. Each seed's expect file states its RED in `intent`.
 
 | Seed | Class | Provenance | Source | Guards |
 |---|---|---|---|---|
@@ -100,6 +102,33 @@ The class groups the seeds that guard one defect, or a few related ones, named i
 | `h264-c24-resume-4s` | 24 | synthetic | `c24-resume-4s` for H.264 (`PauseH264`) | Same defect: the frame writer must keep the 4 s step |
 | `h264-c24-start-stall-2500ms` | 24 | synthetic | `c24-start-stall-2500ms` for H.264 | Same defect |
 | `h264-wrap-seq-ts` | wrap | synthetic | `wrap-seq-ts-pic` for H.264 | Same defects at the sequence wrap; the frame writer must take the ticks since the previous frame across the timestamp wrap in 32 bits |
+| `vp9-baseline` | vp9 | synthetic | generators | The ordinary VP9 path: one block per picture, its frame unchanged |
+| `vp9-svc-baseline` | vp9 | synthetic | generators, three spatial layers | A picture of several shown frames: one superframe that shows only the top layer's |
+| `vp9-svc-start-no-base` | vp9 | synthetic | generators, three spatial layers | A start without the base layer: the writer drops the picture and asks for a key frame at once |
+| `vp9-padding-empty` | vp9 | synthetic | `h264-padding-empty` for VP9 | Same defect |
+| `vp9-padding-payload` | vp9 | synthetic | `h264-padding-payload` for VP9 | Same defect. The padding holds the next picture for 2 s: an accepted residual |
+| `vp9-c03-d11-30fps` | 3 | synthetic | `c03-d11-30fps` for VP9, three spatial layers | Same defect, in one layer's packet: the rest of the picture is released alone, in a sample that does not follow. The requests end at the next key picture |
+| `vp9-c11-dups-30fps` | 11 | synthetic | `c11-dups-30fps` for VP9 | Same defect |
+| `vp9-c12-lkprobe-rtxdup` | 12 | synthetic | `c12-lkprobe-rtxdup` for VP9 | Same defect |
+| `vp9-c15-start-midframe` | 15 | synthetic | `c15-start-midframe` for VP9, three spatial layers | Same defect, inside the base layer: its tail expires, and the writer gets the other two layers |
+| `vp9-c15-start-kfloss` | 15 | synthetic | `c15-start-kfloss` for VP9, three spatial layers | Same defect, in the base layer |
+| `vp9-c17-eof-after-gap` | 17 | synthetic | `c17-eof-after-gap` for VP9 | Same defect |
+| `vp9-c24-blackout-9s-seq2160` | 24 | synthetic | `c24-blackout-9s-seq2160` for VP9 | Same defect |
+| `vp9-c24-blackout-9s-seq3240` | 24 | synthetic | `c24-blackout-9s-seq3240` for VP9 | Same defect: only the track buffer's follows flag shows the writer the gap |
+| `vp9-c24-resume-4s` | 24 | synthetic | `c24-resume-4s` for VP9 (`PauseVP9`) | Same defect |
+| `vp9-c24-start-stall-2500ms` | 24 | synthetic | `c24-start-stall-2500ms` for VP9 | Same defect |
+| `vp9-wrap-seq-ts` | wrap | synthetic | `wrap-seq-ts-pic` for VP9 | Same defects, but for the picture ID, which the recorder does not read |
+| `vp9-chrome-svc-down` | vp9 | capture | Chrome, three spatial layers | A switch from layer 2 to layer 0 with no key picture: every picture is written |
+| `vp9-chrome-svc-no-dd` | vp9 | capture | Chrome, two spatial layers, no dependency descriptor | The hidden frame of a picture that turns segmentation on |
+| `vp9-chrome-no-marker` | vp9 | capture | Chrome, two spatial layers, the top one not forwarded | A picture without the marker is whole when the next one starts |
+| `vp9-chrome-start-no-base` | vp9 | capture | Chrome, three spatial layers, no dependency descriptor | `vp9-svc-start-no-base` from a real session |
+| `vp9-chrome-after-marker` | vp9 | capture | Chrome, three spatial layers, loss | What is left of a picture whose base layer is already written: dropped, and the writer asks for a key frame |
+| `vp9-chrome-switch-cut` | vp9 | capture | Chrome, screen share, simulcast | A layer switch that cuts a key frame short, with a whole key picture after it: pictures are told apart by timestamp, not by picture ID |
+| `vp9-chrome-key-pair` | vp9 | capture | Chrome, simulcast | Two key pictures one tick apart: both are written. They share a PTS: a residual |
+| `vp9-chrome-screen-cut` | vp9 | capture | Chrome, screen share | A cut frame and a key picture in one sample: the key picture keeps its own time, and nothing is asked |
+| `vp9-chrome-paced-key` | 1 | capture | Chrome, screen share | A key picture that takes 1.44 s to arrive is not a loss |
+| `vp9-chrome-loss-holes` | vp9 | capture | Chrome, three spatial layers, loss, LiveKit 1.13.7 | Holes in the sequence numbers count as losses, up to the next key picture. They hide no lost picture: a residual |
+| `vp9-chrome-loss-padding` | vp9 | capture | Chrome, three spatial layers, loss, LiveKit 1.13.10 | Padding read late still counts as padding: the picture after it follows |
 
 ## Expect v1
 
@@ -119,7 +148,7 @@ The class groups the seeds that guard one defect, or a few related ones, named i
 - **`written`** counts the video plus audio frames the writer wrote.
 - **`packetsWritten`** counts the packets the track buffers released to the writer. Where set, it is pinned exactly.
 - **`packetsLostMax`** bounds the jitter buffers' `PacketsLost`, summed over the tracks. **`packetsLostMin`** bounds it from below, for a seed that needs a loss counted.
-- **`webm`** checks the file read back with `oracle.SummarizeWebM`. Key frames are counted by the VP8 payload bit, or by an H.264 IDR slice. A missing file fails every `webm` check: nothing written leaves none.
+- **`webm`** checks the file read back with `oracle.SummarizeWebM`. Key frames are counted by the VP8 payload bit, by an H.264 IDR slice, or by a VP9 block's first frame. A missing file fails every `webm` check: nothing written leaves none.
 - **`audioClockSync`**, optional, replays with `livekit.audioClockSync` on. A seed without it replays with the setting off, whatever the recorder's default.
 - **`webm.maxAudioLagMs`** and **`webm.maxFinalAudioLagMs`** bound, by magnitude, how far each Opus frame plays from where it was read, and the last frame (`oracle.TimelineLag`). A frame read late in a burst after a stall is placed by the frames after it. They need exactly one Opus trace and one block per frame read.
 - **`webm.videoDropped`** bounds the video frames read but not written. A timestamp read only with padding or an empty payload is no frame, nor is an H.264 timestamp read with no slice data, such as parameter sets alone. **`webm.audioMaxGapMs`** is an inclusive window on the Opus track's `MaxGapMs`. **`webm.videoSize`** pins the video track entry's `[width, height]`.
@@ -131,6 +160,12 @@ The class groups the seeds that guard one defect, or a few related ones, named i
   - Replay tags the packet that starts each frame's first slice, the one with `first_mb_in_slice` 0, and its copies. The tag goes 8 bytes past its NAL unit or FU-A header (`corpus.TagH264Frame`), and a shorter packet grows to fit. A slice in a STAP-A takes the tag in place, since a STAP-A cannot grow. A later slice, or a STAP-A slice too short for the tag, is never tagged. So a written frame that lost its first slice, or a blank frame, fails the placement.
   - Its blocks are placed, and its timeline errors bounded, as a VP8 seed's.
   - Each tagged block must hold the NAL units of its frame, rebuilt from the payloads as read, filled and tagged: 4-byte lengths, no AUD or filler (`oracle.CheckH264Blocks`). A block fails too when its frame was not read whole: a sequence number missing, an FU-A not ended, or no marker.
+- **Every VP9 seed:**
+  - Replay records it into WebM, through the same read loop and frame writer as an H.264 seed.
+  - The file must pass `oracle.CheckVP9`. Each block is one frame, or a superframe of several, and shows one. The key flag marks exactly the blocks whose first frame is a key frame, and the first block is one of them. The track's size is the first key block's.
+  - Replay tags the packet that starts each frame, and its copies, right after the frame's uncompressed header (`corpus.TagVP9Frame`).
+  - Its blocks are placed, and its timeline errors bounded, as a VP8 seed's. All the frames of a picture count as one.
+  - Each block must hold the frames of its picture as read, filled and tagged, with each shown frame hidden if a later one is shown (`oracle.CheckVP9Blocks`). A block fails too when its picture was not read whole: a sequence number or a layer missing, or a frame without its start or end.
 - **Every single-track seed:** the media span must last the file's media and its last frame within 2 ms, and start within 1 ms of its ideal start (`mediaspan_replay_test.go`). The last frame lasts the PTS step before it, at most 1 s for video and 120 ms for Opus, as the recorder caps it. For video the ideal start is the latest start that plays no written frame after its read: the least delayed frame's read, less its PTS since the first block. For Opus it is the first frame's read, less the lag oracle's backlog.
 - **`mediaStartUs`**, in µs on the trace's `atUs` timeline, replaces either for a seed whose start is not there, or whose oracle cannot place it.
 - **`residuals`** is a list of notes, one per check pinned away from its ideal value: what the ideal is, and why the pin differs.

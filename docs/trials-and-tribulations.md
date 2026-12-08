@@ -216,7 +216,7 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
   camera that LiveKit sends in its backup codec. On `recorder_active_tracks`
   it is the codec LiveKit sends.
 - **Discarded frames:** the stats file's `discardedFrames` and
-  `recorder_discarded_frames_total` count the VP8 and H.264 frames
+  `recorder_discarded_frames_total` count the VP8, H.264 and VP9 frames
   discarded, by `reason`. `routine` covers LiveKit's blank key frames, frames
   cut at a layer switch or a pause, and padding. The log shows routine
   discards at debug level only. A `malformed` or `invalid` frame's log
@@ -277,3 +277,120 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
   back as a jump of about 13 h forward. The rest of the file then starts 13 h
   later. Browsers do not step back; other publishers can.
 - **mediasoup.** Only the LiveKit adapter records H.264.
+
+## VP9 video (LiveKit)
+
+### What goes wrong
+
+A VP9 picture is usually one frame. With scalable video coding (SVC), it is
+one frame per spatial layer: the same image at growing sizes. A layer can be
+coded from the one below.
+
+Each frame's header says to show it (`show_frame`). So a file that holds the
+frames as they arrive plays every layer as a picture of its own, at alternating
+sizes.
+
+As with an H.264 frame, a picture with a packet missing breaks the pictures
+after it, until the next key picture: one whose first frame is a key frame.
+
+LiveKit adds cases of its own:
+
+- **The layers sent.** LiveKit forwards the layers up to the one it picked for
+  the subscriber. In Chrome's SVC, an upper layer needs the lower ones in key
+  pictures only. Chrome says so in the dependency descriptor, an RTP header
+  extension, so in other pictures LiveKit forwards only the layer it picked.
+  Without the descriptor, it forwards every layer up to that one in all
+  pictures.
+- **No base layer.** Without the dependency descriptor, a recording's first
+  picture can lack its lowest layer, and cannot be decoded.
+- **No marker.** Without the dependency descriptor, the last packet of a
+  picture can lack the marker bit when LiveKit drops the top layer. The
+  jitter buffer then puts that picture and the next in one sample.
+- **Early marker.** With the dependency descriptor, when the publisher adds a
+  layer back, LiveKit can set the marker bit inside a key picture, after its
+  lowest layer. The other layers are then in the next sample, and are lost.
+  The recorder waits for another key picture.
+- **Cut frames.** As in H.264, a layer switch can put a frame cut short and a
+  key picture in one sample. A screen share can do so with no switch.
+
+### What the recorder does
+
+Sample loss, key-frame requests, codec changes and timestamps work as for
+[H.264](#h264-video-livekit). Where that section says frame, read picture.
+
+- **Pictures.** A sample is split into pictures by RTP timestamp, and each
+  picture into frames by its payload descriptors. A picture that lacks a part
+  is lost. Parsing goes on after it, so a key picture later in the same sample
+  is written.
+- **One block per picture.** A picture of one frame is written as it came. One
+  of several frames becomes a superframe, with an index that gives their
+  sizes. Only the last shown frame, the top layer, stays shown. The recorder
+  clears `show_frame` in the headers of those before it.
+- **Safe to hide.** A VP9 frame can reuse the motion vectors of the frame
+  before it, but only if that frame is shown. Hiding it could then change how
+  the next one decodes. So a frame is hidden only if it is a key frame, or if
+  the next one has another size, is error-resilient or is intra-coded. Chrome's
+  SVC frames are all error-resilient.
+- **Refused pictures.** A picture counts as lost if it shows no frame, has more
+  than 8 frames, or must hide a frame that cannot be hidden. The same goes for
+  a picture with a frame:
+  - of a profile other than 0 (4:2:0, 8-bit);
+  - under 16 or over 16384 pixels per side, or over 35651584 pixels in all,
+    the most that VP9 Level 6.2 allows;
+  - that already ends in a superframe index.
+- **File and track header.** The file is WebM, or Matroska if the session
+  needs it for H.264. The track's size is the first key picture's, at its top
+  layer. There is no `CodecPrivate`.
+
+### Where to look
+
+- **Log:** `First video/vp9 key frame: timestamp=..., WxH` once per recording.
+  `Discarding malformed video/vp9 frame` is a picture the recorder cannot
+  read, and `Discarding invalid video/vp9 frame` a refused one.
+  `Discarding video/vp9 frame: ...`, at debug level, is a cut picture or one
+  with no base layer.
+- **Stats file, metrics and discarded frames:** as for H.264. A picture counts
+  as one frame.
+- **Replay corpus:** the `vp9-*` seeds in
+  `internal/webrtc/livekit/testdata/corpus/README.md`. The `vp9-chrome-*` ones
+  are cut from real sessions and cover the cases above.
+- **E2E:** the `TestVP9*` and `TestBrowserVP9*` scenarios in `tests/e2e`. The
+  first use a Go publisher, with one frame per picture. `TestBrowserVP9Camera`
+  records Chrome's SVC.
+- **Code:** `vp9.go`, `vp9_header.go`, `vp9_superframe.go` and `frames.go` in
+  `internal/webrtc/recorder`.
+
+### Known limits
+
+- **Publish options.** Without `scalabilityMode: 'L1T3'`, cameras are recorded
+  small, and screen shares at a low frame rate. See "Codecs and file formats"
+  in the README.
+- **SVC and packet loss.** When an SVC publisher loses packets, LiveKit 1.13.7
+  leaves holes in the sequence numbers that nothing fills. At each one, the
+  recorder skips pictures until the next key picture: with 3 % loss, a test
+  kept 281 of 1193 pictures. LiveKit 1.13.10 fills the holes with padding, and
+  the same test kept 1192.
+- **SVC and a short mute.** After a camera mute of up to about 2 s, LiveKit
+  can resume with pictures whose references it did not send. The recorder
+  writes them, so the video can be damaged, usually for about 0.1 s.
+- **Publisher outages.** When a publisher's network stops for about a second or
+  more, some LiveKit versions, such as 1.13.10, send padding in place of
+  pictures that arrive late. The pictures after it are damaged until the next
+  key picture. VP8 has this limit too.
+- **Sizes taken from earlier pictures.** A frame may state no size, and take an
+  earlier frame's. The recorder keeps nothing between samples, so it does not
+  know that size, and cannot hide such a frame. A picture that needs it hidden
+  is refused.
+
+  Chrome sends such frames in modes with several spatial layers and one temporal
+  layer, which BBB does not use. In `L2T1` and `L3T1`, only the key pictures are
+  recorded, about one a second.
+- **Safari.** The versions that publish VP9 send SVC without the dependency
+  descriptor, and are untested.
+- **A picture in two samples.** Without the dependency descriptor, packet loss
+  where LiveKit drops a layer can split a picture's layers between two
+  samples. If both can be written, the file has two blocks with the same
+  timestamp, and the picture shows twice.
+- **Two key pictures one RTP tick apart.** LiveKit can send them at a simulcast
+  layer switch. Both are written, with the same timestamp in the file.
+- **mediasoup.** Only the LiveKit adapter records VP9.

@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "class": "15",
+  "intent": "VP9 twin of c15-start-kfloss, in three spatial layers: the first key picture loses a packet of its base layer. The track buffer asks early, 200-240 ms after the reveal, and again a second later. At the 2 s expiry the other two layers reach the writer, which drops them and asks for nothing, since the track buffer's request is still due. Key picture 60 is the first written. RED when a gap before the first sample gets no early request: one request, at the 2 s expiry.",
+  "traces": [
+    "vp9-c15-start-kfloss.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 2,
+    "max": 2
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "firstRequestMinMs": 201,
+  "firstRequestMaxMs": 241,
+  "written": {
+    "min": 60,
+    "max": 60
+  },
+  "packetsWritten": {
+    "min": 497,
+    "max": 497
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 60,
+      "max": 60
+    },
+    "videoSize": [640, 360]
+  }
+}

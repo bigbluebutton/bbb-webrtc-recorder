@@ -330,7 +330,7 @@ func h264IsSlice(header byte) bool {
 	return t == 1 || t == h264NALTypeIDR
 }
 
-// bitWriter writes an H.264 RBSP, most significant bit first.
+// bitWriter writes a bitstream, most significant bit first.
 type bitWriter struct {
 	b []byte
 	n int // bits written
@@ -345,6 +345,14 @@ func (w *bitWriter) u(bits int, v uint64) {
 			w.b[len(w.b)-1] |= 0x80 >> uint(w.n%8)
 		}
 		w.n++
+	}
+}
+
+func (w *bitWriter) flag(v bool) {
+	if v {
+		w.u(1, 1)
+	} else {
+		w.u(1, 0)
 	}
 }
 

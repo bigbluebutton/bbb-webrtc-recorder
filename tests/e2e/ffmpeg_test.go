@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,16 +48,31 @@ var fpsModeFlag = sync.OnceValue(func() string {
 	return "-vsync"
 })
 
-// checkDecodes checks the H.264 recording at path with ffmpeg. The decode
-// must print no error and conceal no frame, and ffprobe's frame count must
-// equal frames. The file must also remux with -c copy to Matroska, as
-// BBB's archive step does, with a duration within interval of span.
+// ffprobeCodecs are ffprobe's names for the codecs checkDecodes takes.
+var ffprobeCodecs = map[string]string{oracle.CodecH264: "h264", oracle.CodecVP9: "vp9"}
+
+// checkDecodes checks the recording at path, H.264 or VP9, with ffmpeg. The
+// decode must print no error and conceal no frame, and ffprobe's frame count
+// must equal frames. The file must also remux with -c copy to its own format,
+// as BBB's archive step does, with a duration within interval of span.
+//
+// ffmpeg can decode a damaged VP9 frame with no error. A VP9 test must also
+// call checkClipPictures, or compare the blocks with the frames read.
 func checkDecodes(t *testing.T, path string, frames int, span, interval time.Duration) {
 	t.Helper()
 	requireFFmpeg(t)
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
+
+	sum, err := oracle.SummarizeWebM(path)
+	require.NoError(t, err)
+
+	var codec string
+	for _, tr := range sum.Tracks {
+		require.Contains(t, ffprobeCodecs, tr.Codec)
+		codec = ffprobeCodecs[tr.Codec]
+	}
 
 	// ffmpeg conceals a slice it cannot decode, and logs that below the
 	// error level. -xerror makes it exit on such a frame, and -err_detect
@@ -86,10 +102,11 @@ func checkDecodes(t *testing.T, path string, frames int, span, interval time.Dur
 
 	st := probe.Streams[0]
 	t.Logf("ffprobe: %s %dx%d, %s frames decoded", st.CodecName, st.Width, st.Height, st.NbReadFrames)
-	assert.Equal(t, "h264", st.CodecName)
+	assert.Equal(t, codec, st.CodecName)
 	assert.Equal(t, strconv.Itoa(frames), st.NbReadFrames, "ffprobe: frames decoded")
 
-	archived := strings.TrimSuffix(path, filepath.Ext(path)) + ".archive.mkv"
+	ext := filepath.Ext(path)
+	archived := strings.TrimSuffix(path, ext) + ".archive" + ext
 	out, err = exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", path, "-c", "copy", "-y", archived).CombinedOutput()
 	require.NoError(t, err, "ffmpeg -c copy: %s", out)
 
@@ -135,7 +152,7 @@ func checkClipPictures(t *testing.T, path, clip string, pictures int) {
 	assert.Empty(t, wrong, "decoded pictures that are not the clip's next")
 }
 
-// pictureHashes decodes the H.264 stream at path and returns the MD5 of
+// pictureHashes decodes the video at path and returns the MD5 of
 // each picture, in output order.
 func pictureHashes(ctx context.Context, t *testing.T, path string) []string {
 	t.Helper()

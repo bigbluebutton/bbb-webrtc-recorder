@@ -24,10 +24,10 @@ type Codec struct {
 	// KeyFrameStart reports whether a packet is the first of a key frame.
 	KeyFrameStart func(p *rtp.Packet) bool
 
-	// frames splits the packets of a jitter-buffer sample into frames. A
-	// malformed frame becomes a lost one in its place. The returned error
-	// describes one loss. When the sample has a loss that routineFrameError
-	// does not count as routine, the error describes such a loss.
+	// frames splits the packets of a jitter-buffer sample into frames, at
+	// most one per RTP timestamp. A malformed frame becomes a lost one in its
+	// place. The returned error describes one loss. If any loss is not routine
+	// (see routineFrameError), it describes one of those.
 	frames func(packets []*rtp.Packet) ([]videoFrame, error)
 }
 
@@ -66,7 +66,20 @@ var (
 		frames: h264Frames,
 	}
 
-	registry = []*Codec{CodecVP8, CodecOpus, CodecH264}
+	CodecVP9 = &Codec{
+		MimeType:        "video/vp9",
+		Video:           true,
+		ClockRate:       90000,
+		MatroskaID:      "V_VP9",
+		WebM:            true,
+		NewDepacketizer: func() rtp.Depacketizer { return &codecs.VP9Packet{} },
+		KeyFrameStart: func(p *rtp.Packet) bool {
+			return p != nil && !p.Padding && lkcodec.IsVP9KeyFrame(nil, p.Payload)
+		},
+		frames: vp9Frames,
+	}
+
+	registry = []*Codec{CodecVP8, CodecOpus, CodecH264, CodecVP9}
 )
 
 // TakesSamples reports whether the codec splits a jitter-buffer sample into

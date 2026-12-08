@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "A VP9 start without the base layer, as LiveKit can send one when the packets carry no dependency descriptor. The jitter buffer releases the first key picture's upper two layers as soon as they are read. The writer drops them and asks for a key frame at once, at 4.5 ms, then again once that request is no longer due. Key picture 60 is the first written. RED when the writer does not ask at a lost picture: the first request comes with picture 1, at 37.8 ms.",
+  "traces": [
+    "vp9-svc-start-no-base.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 2,
+    "max": 2
+  },
+  "firstRequestMinMs": 4.5,
+  "firstRequestMaxMs": 4.5,
+  "written": {
+    "min": 60,
+    "max": 60
+  },
+  "packetsWritten": {
+    "min": 733,
+    "max": 733
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 60,
+      "max": 60
+    },
+    "videoSize": [640, 360]
+  }
+}

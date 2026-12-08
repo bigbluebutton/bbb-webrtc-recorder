@@ -45,7 +45,7 @@ Write new tests with testify (`assert`, `require`), not `testing.T.Error/Fatal/F
 - LiveKit adapter unit tests: `setupMockLK()` (`livekit_test.go`) builds an adapter without a room; an empty `&lksdk.RemoteTrackPublication{}` is enough for `GetStats`. lksdk has no public setter for TrackInfo, so `remotePub` (`codecs_test.go`) makes a publication through `Room.OnParticipantUpdate`.
 - E2E suite (`tests/e2e/`, `e2e` build tag): the recorder binary against its own `livekit-server` and `redis-server` on loopback, no Docker. `tests/e2e/README.md` has "Adding a scenario".
   - Run: `LIVEKIT_SERVER_BIN=/usr/bin/livekit-server make test-e2e`
-  - The ffmpeg checks of the H.264 scenarios need ffmpeg and ffprobe on PATH. They skip without them unless `E2E_FFMPEG_REQUIRED=1`, which CI sets.
+  - The ffmpeg checks need ffmpeg and ffprobe on PATH. They skip without them unless `E2E_FFMPEG_REQUIRED=1`, which CI sets.
   - The NACK scenarios (`Test*NACKRepairUnderLoss`), `TestMediaTimestampsTakeOffAStartDelay` and `TestBrowserNetemKeepsPlacement` need root and `E2E_NETEM=1`; the last also needs browser mode (README: "The browser netem scenario (root)"). Without sudo, run them inside `unshare --user --map-root-user --net --mount` with a tmpfs over `/run/netns` and `ip link set lo up`.
   - CI (`.github/workflows/e2e.yml`): PRs touching `internal/`, `cmd/`, `third_party/`, `tests/e2e/`, `go.mod`/`go.sum`, or labelled `e2e`.
   - `E2E_RECORDER_RACE=1` builds the recorder with `-race`; a race report in its log fails the test. CI runs the e2e suite with and without it.
@@ -88,6 +88,7 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 - **`internal/webrtc/recorder/webm.go`** - writer state, Opus through jech/samplebuilder, keyframe requests, stats. `vp8.go` holds both VP8 assemblers: the custom one (`recorder.useCustomSampler`, default on) and jech/samplebuilder
 - **`internal/webrtc/recorder/codec.go`** - codec registry (`CodecFor`), one `Codec` per codec the recorder writes, with whether WebM may hold it; the track buffer reads its depacketizer and key-frame test. A codec with a `frames` function takes samples. `frames.go` is the writer they share: key-frame gating, PTS from RTP ticks, opening the file once. `container.go` writes the file header and picks the DocType
 - **`internal/webrtc/recorder/h264.go`**, **`h264_sps.go`** - H.264 access units from a sample (single NAL, STAP-A, FU-A), written as AVCC with SPS and PPS in band. Also the key-frame rule (an IDR with its own SPS and PPS, at least 16x16), the SPS size parser and the avcC CodecPrivate
+- **`internal/webrtc/recorder/vp9.go`**, **`vp9_header.go`**, **`vp9_superframe.go`** - VP9 pictures from a sample, the frame header parser, and the block for a picture. A picture of several spatial layers is written as one superframe that shows only its last shown frame. Where hiding the others could change how it decodes, the picture is refused
 - **`internal/webrtc/utils/mediaclock.go`** - per-track `MediaClock`: moves a LiveKit microphone's RTP timestamps forward by the media time its sender loses, by arrival times capped by the sender reports (`livekit.audioClockSync`), so the WebM keeps the wall clock. The read loop applies it before the jitter buffer; trace and RTP dump keep the sender's timestamps
 - **`internal/webrtc/livekit/trackbuffer.go`** - per-track jitter buffer around media-sdk's `jitter`: early keyframe request when a gap stays open, duplicate filtering, padding handling. A sample is marked `follows` when every packet between it and the previous sample arrived and was padding or empty. `capture.go` is the opt-in `livekit.traceCapture`
 - **`third_party/media-sdk/`** - vendored media-sdk `jitter` with local fixes (`go.mod` `replace`; changes listed in `third_party/README.md`)
@@ -106,7 +107,7 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 
 ### Supported Codecs
 
-Opus (audio); VP8 and, for LiveKit only, H.264 (video). The IVF copy is VP8 only.
+Opus (audio); VP8 and, for LiveKit only, H.264 and VP9 (video). The IVF copy is VP8 only.
 
 The recorder adds the file extension, and ignores a trailing `.webm`/`.mkv` in `startRecording.fileName`. A LiveKit session is Matroska (`.mkv`) when a requested publication lists a registered codec whose `Codec.WebM` is false, primary or backup. A RED microphone counts as Opus. Other sessions, mediasoup ones included, are WebM (`.webm`).
 

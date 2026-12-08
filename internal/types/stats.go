@@ -27,9 +27,9 @@ type BaseTrackStats struct {
 
 type RecorderTrackStats struct {
 	BaseTrackStats
-	// DiscardedFrames counts the video frames discarded, by reason. Units
-	// that h264AccessUnits loses next to each other in one sample count
-	// once, under the first of their reasons that is not routine.
+	// DiscardedFrames counts the video frames discarded, by reason. When
+	// h264AccessUnits or vp9Frames loses consecutive frames of a sample, they
+	// count once, under the first reason that is not routine.
 	DiscardedFrames     map[string]int    `json:"discardedFrames,omitempty"`
 	AvgFrameSizeBytes   int               `json:"avgFrameSizeBytes,omitempty"`
 	MaxFrameSizeBytes   int               `json:"maxFrameSizeBytes,omitempty"`
@@ -44,8 +44,8 @@ const (
 	DiscardRoutine = "routine"
 	// DiscardMalformed is a frame whose data does not parse.
 	DiscardMalformed = "malformed"
-	// DiscardInvalid is a key frame the recorder refuses for its size or
-	// its parameter sets, or an H.264 delta frame whose SPS it refuses.
+	// DiscardInvalid is a frame the recorder refuses for its size, its pixel
+	// format, its H.264 parameter sets or the frames of its VP9 picture.
 	DiscardInvalid = "invalid"
 	// DiscardTooLarge is a frame over the recorder's size limit.
 	DiscardTooLarge = "too_large"

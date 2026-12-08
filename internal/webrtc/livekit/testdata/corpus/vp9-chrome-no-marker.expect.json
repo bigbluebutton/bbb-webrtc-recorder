@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "LiveKit forwards only layer 0 of the first key picture, and Chrome set the marker on layer 1. The next picture's timestamp ends the key picture, which is written. RED when a picture without the marker counts as lost: nothing is written.",
+  "traces": [
+    "vp9-chrome-no-marker.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 5,
+    "max": 5
+  },
+  "packetsWritten": {
+    "min": 6,
+    "max": 6
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [320, 180]
+  }
+}

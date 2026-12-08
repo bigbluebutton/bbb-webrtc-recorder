@@ -13,60 +13,64 @@ import (
 	"time"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
-	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/pubsub/events"
 	"github.com/google/uuid"
+	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
 	"github.com/pion/webrtc/v4/pkg/media/h264reader"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// README.md's "The H.264 clip" says what the clip holds and how to make it.
+// README.md's "The H.264 clip" and "The VP9 clip" say what each clip holds
+// and how to make it.
 const (
-	h264ClipPath   = "testdata/h264-cbp-640x360-15fps.h264"
-	h264ClipFPS    = 15
-	h264ClipFrames = 60
-	// Under the clip's smallest slice, 334 bytes: every slice goes as FU-A
+	h264ClipPath = "testdata/h264-cbp-640x360-15fps.h264"
+	clipFPS      = 15
+	clipFrames   = 60
+	// Smaller than any slice of the H.264 clip, so every slice goes as FU-A
 	// fragments.
-	h264ClipMTU = 300
+	clipMTU = 300
 	// A frame's packets go out over this span, as in the synthetic schedules.
-	h264ClipSpreadUs = 2000
+	clipSpreadUs = 2000
 )
 
-// h264ClipSchedule packetizes the clip with pion's H264Payloader into a sent
-// schedule, one frame per access unit.
 func h264ClipSchedule(t *testing.T) *corpus.Trace {
 	t.Helper()
 
-	aus := h264AccessUnits(t, h264ClipPath)
-	require.Len(t, aus, h264ClipFrames, "access units in %s", h264ClipPath)
+	trace := clipSchedule(t, corpus.CodecH264, h264ClipPath, h264AccessUnits(t, h264ClipPath), &codecs.H264Payloader{}, 102)
+	for _, r := range trace.Records {
+		nalType := r.Pay[0] & 0x1f
+		require.False(t, nalType == 1 || nalType == 5, "seq %d: a slice fits one packet at clipMTU", r.Seq)
+	}
 
-	h := corpus.NewSyntheticHeader(corpus.KindVideo, 0, "tests/e2e "+h264ClipPath)
-	h.Codec, h.ClockRate = corpus.CodecH264, 90000
+	return trace
+}
+
+// clipSchedule packetizes the frames of the clip at path into a sent schedule.
+func clipSchedule(t *testing.T, codec corpus.Codec, path string, frames [][]byte, p rtp.Payloader, pt uint8) *corpus.Trace {
+	t.Helper()
+
+	require.Len(t, frames, clipFrames, "frames in %s", path)
+
+	h := corpus.NewSyntheticHeader(corpus.KindVideo, 0, "tests/e2e "+path)
+	h.Codec, h.ClockRate = codec, 90000
 	trace := &corpus.Trace{Header: h}
 
-	var (
-		p   codecs.H264Payloader
-		seq uint16
-	)
-	for f, au := range aus {
-		pays := p.Payload(h264ClipMTU, au)
-		require.NotEmpty(t, pays, "access unit %d", f)
-		for _, pay := range pays {
-			nalType := pay[0] & 0x1f
-			require.False(t, nalType == 1 || nalType == 5, "access unit %d: a slice fits one packet at h264ClipMTU", f)
-		}
+	var seq uint16
+	for f, frame := range frames {
+		pays := p.Payload(clipMTU, frame)
+		require.NotEmpty(t, pays, "frame %d", f)
 
 		for j, pay := range pays {
-			at := int64(f) * 1_000_000 / h264ClipFPS
+			at := int64(f) * 1_000_000 / clipFPS
 			if len(pays) > 1 {
-				at += int64(j) * h264ClipSpreadUs / int64(len(pays)-1)
+				at += int64(j) * clipSpreadUs / int64(len(pays)-1)
 			}
 
 			trace.Records = append(trace.Records, corpus.Record{
-				T: corpus.RecordRTP, AtUs: at, Seq: seq, TS: uint32(f * 90000 / h264ClipFPS),
-				M: j == len(pays)-1, PT: 102, PLen: len(pay), Pay: pay,
+				T: corpus.RecordRTP, AtUs: at, Seq: seq, TS: uint32(f * 90000 / clipFPS),
+				M: j == len(pays)-1, PT: pt, PLen: len(pay), Pay: pay,
 			})
 			seq++
 		}
@@ -117,23 +121,29 @@ func h264AccessUnits(t *testing.T, path string) [][]byte {
 }
 
 // TestH264ClipDecodes records a real x264 clip, packetized as lksdk does
-// but at h264ClipMTU. KeyframeFromSchedule keeps the stream decodable
+// but at clipMTU. KeyframeFromSchedule keeps the stream decodable
 // across PLIs. Beyond the oracle, ffmpeg must decode the file with no
 // error, and remux it as BBB's archive step does. README.md's row lists
 // each check.
 func TestH264ClipDecodes(t *testing.T) {
+	checkClipDecodes(t, h264ClipPath, h264ClipSchedule(t), (*Publisher).PublishH264)
+}
+
+// checkClipDecodes checks what TestH264ClipDecodes says, for the clip at path
+// and its schedule.
+func checkClipDecodes(t *testing.T, path string, schedule *corpus.Trace, publish func(*Publisher, TrackOptions) *PubTrack) {
 	const (
 		// The clip loops past its 4 s.
 		recordFor     = 6 * time.Second
-		frameInterval = time.Second / h264ClipFPS
+		frameInterval = time.Second / clipFPS
 		// The subscription, LiveKit's PLI and the key frame that answers it.
 		startupAllowance = time.Second
 	)
 
 	s := NewStack(t, StackOptions{})
-	room := "e2e-h264-clip-" + uuid.NewString()[:8]
+	room := "e2e-clip-" + uuid.NewString()[:8]
 	pub := s.NewPublisher(room, "e2e-publisher")
-	cam := pub.PublishH264(TrackOptions{Name: "camera", Schedule: h264ClipSchedule(t), KeyframeFromSchedule: true})
+	cam := publish(pub, TrackOptions{Name: "camera", Schedule: schedule, KeyframeFromSchedule: true})
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
@@ -149,24 +159,23 @@ func TestH264ClipDecodes(t *testing.T) {
 	assert.Equal(t, events.StopReasonNormal, stop.Reason)
 
 	out := ReadOutput(t, rec, cam.SID)
-	mkv := out.WebM
+	webm := out.WebM
 	sent := sentInFile(t, out, cam)
 
-	t.Logf("mkv: blocks=%d h264Keyframes=%d size=%dx%d pts=[%d,%d] maxGap=%dms; sent in its span=%d; plis=%v",
-		mkv.Blocks, mkv.H264Keyframes, mkv.Width, mkv.Height, mkv.FirstPTS, mkv.LastPTS, mkv.MaxGapMs, sent, out.PLIs)
+	t.Logf("%s: blocks=%d keyFrames=%d size=%dx%d pts=[%d,%d] maxGap=%dms; sent in its span=%d; plis=%v",
+		cam.codec, webm.Blocks, codecKeyFrames(t, webm), webm.Width, webm.Height, webm.FirstPTS, webm.LastPTS, webm.MaxGapMs, sent, out.PLIs)
 
-	require.Equal(t, oracle.CodecH264, mkv.Codec)
-	assert.NoError(t, mkv.CheckH264())
-	assert.Equal(t, [2]int{640, 360}, [2]int{mkv.Width, mkv.Height}, "the SPS's size in the track entry")
-	assert.NoError(t, mkv.CheckMonotonic())
-	assert.NoError(t, mkv.CheckNoDuplicatePTS())
+	checkTrackCodec(t, cam.codec, webm)
+	assert.Equal(t, [2]int{640, 360}, [2]int{webm.Width, webm.Height}, "the key frame's size in the track entry")
+	assert.NoError(t, webm.CheckMonotonic())
+	assert.NoError(t, webm.CheckNoDuplicatePTS())
 	assert.Empty(t, out.PLIs, "recorder keyframe requests")
-	assert.GreaterOrEqual(t, mkv.Blocks, int(h264ClipFPS*(stopSent.Sub(started)-startupAllowance).Seconds()), "frames written")
-	assert.Equal(t, sent, mkv.Blocks, "blocks: the frames sent from the first block to the last")
+	assert.GreaterOrEqual(t, webm.Blocks, int(clipFPS*(stopSent.Sub(started)-startupAllowance).Seconds()), "frames written")
+	assert.Equal(t, sent, webm.Blocks, "blocks: the frames sent from the first block to the last")
 
-	span := time.Duration(mkv.LastPTS-mkv.FirstPTS)*time.Millisecond + frameInterval
-	t.Run("ffmpeg", func(t *testing.T) { checkDecodes(t, rec.Path, mkv.Blocks, span, frameInterval) })
-	t.Run("pictures", func(t *testing.T) { checkClipPictures(t, rec.Path, h264ClipPath, mkv.Blocks) })
+	span := time.Duration(webm.LastPTS-webm.FirstPTS)*time.Millisecond + frameInterval
+	t.Run("ffmpeg", func(t *testing.T) { checkDecodes(t, rec.Path, webm.Blocks, span, frameInterval) })
+	t.Run("pictures", func(t *testing.T) { checkClipPictures(t, rec.Path, path, webm.Blocks) })
 }
 
 // sentInFile counts the frames tr sent from the frame of out's first block
@@ -177,7 +186,7 @@ func sentInFile(t *testing.T, out *Output, tr *PubTrack) int {
 	t.Helper()
 
 	frames := traceFrames(t, out.Trace, tr)
-	l := readTraceLoss(out.Trace)
+	l := readTraceLoss(t, out.Trace)
 	require.NotEmpty(t, l.Keys, "key frames read")
 
 	first := l.Keys[0].TS

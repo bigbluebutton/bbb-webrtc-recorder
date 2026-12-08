@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "class": "24",
+  "intent": "VP9 twin of c24-start-stall-2500ms: nothing is read for the first 2.5 s, then the backlog at once. The media start moves back at most 1 s from the first picture's arrival, to 1.5 s. RED with a 500 ms limit: the start is 2 s.",
+  "traces": [
+    "vp9-c24-start-stall-2500ms.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 240,
+    "max": 240
+  },
+  "packetsWritten": {
+    "min": 740,
+    "max": 740
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 4,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    }
+  },
+  "mediaStartUs": 1500000,
+  "residuals": [
+    "mediaStartUs: ideal 0, pinned 1500000, for the reason c24-start-stall-2500ms gives"
+  ]
+}

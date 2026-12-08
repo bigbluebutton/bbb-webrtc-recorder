@@ -130,11 +130,12 @@ systemctl status redis
 |---|---|---|---|
 | Audio | Opus | mediasoup, LiveKit | WebM or Matroska, as the session's video |
 | Video | VP8 | mediasoup, LiveKit | WebM (`.webm`); Matroska (`.mkv`) with an H.264 backup |
+| Video | VP9 | LiveKit | WebM (`.webm`); Matroska (`.mkv`) with an H.264 backup |
 | Video | H.264 | LiveKit | Matroska (`.mkv`) |
 
 The recorder picks the file format, and so the extension, when the session starts. A LiveKit session is Matroska
 when a requested publication lists H.264, as primary or backup, and WebM otherwise (see `startRecordingResponse`
-below). Matroska holds H.264 and VP8 alike. A microphone published with RED, as BBB's client does, is recorded as
+below). Matroska holds all three video codecs. A microphone published with RED, as BBB's client does, is recorded as
 Opus: LiveKit sends the recorder the Opus inside it.
 
 An H.264 track is written as `V_MPEG4/ISO/AVC`. Its `CodecPrivate` comes from the first key frame's SPS and PPS,
@@ -142,15 +143,19 @@ and every key frame keeps its own SPS and PPS in the file. A simulcast layer swi
 change therefore plays back, although the track header keeps the first size. The IVF copy is written for VP8
 only.
 
-The recorder does not write H.264 video wider or taller than 8192 pixels. Nor does it write such VP8 video, unless
-`recorder.useCustomSampler` is off. It also refuses an H.264 frame with more pixels than H.264 Level 6.2 allows,
-about 8192x4352.
+A VP9 track is written as `V_VP9`, with no `CodecPrivate`. With scalable video coding (SVC), a VP9 picture holds
+the same image at several sizes, its spatial layers. The recorder writes the picture as one block that shows only
+the largest layer it got.
 
-To record H.264 cameras and screen shares on a BBB server that uses LiveKit:
+The recorder does not write H.264 video wider or taller than 8192 pixels, or VP9 video past 16384. Nor does it
+write VP8 video past 8192, unless `recorder.useCustomSampler` is off. It also refuses an H.264 or VP9 frame with
+more pixels than the codec's Level 6.2 allows, about 8192x4352.
 
-- LiveKit must allow H.264. If `room.enabled_codecs` leaves out the codec a client is set to publish, the client
-  publishes VP8, with no error. Add `video/h264` to `room.enabled_codecs` in `/etc/bigbluebutton/livekit.yaml`.
-  That list replaces the packaged one, so repeat the codecs to keep, for example:
+To record H.264 or VP9 cameras and screen shares on a BBB server that uses LiveKit:
+
+- LiveKit must allow the codec, or the client publishes VP8, with no error. Add `video/h264` or `video/vp9` to
+  `room.enabled_codecs` in `/etc/bigbluebutton/livekit.yaml`. That list replaces the packaged one, so repeat the
+  codecs to keep. Keep `video/vp8`, for the clients that cannot publish or play the other codec:
 
   ```yaml
   room:
@@ -158,28 +163,71 @@ To record H.264 cameras and screen shares on a BBB server that uses LiveKit:
       - mime: audio/opus
       - mime: audio/red
       - mime: video/vp8
-      - mime: video/h264
+      - mime: video/vp9
       - mime: video/rtx
   ```
-- The client must publish H.264. In `/etc/bigbluebutton/bbb-html5.yml`, set
-  `public.media.livekit.camera.publishOptions.videoCodec: 'h264'` (and `screenshare` for screen sharing).
+- The client must publish the codec. Set its `publishOptions` in `/etc/bigbluebutton/bbb-html5.yml`. For VP9:
+
+  ```yaml
+  public:
+    media:
+      livekit:
+        camera:
+          publishOptions:
+            videoCodec: 'vp9'
+            scalabilityMode: 'L1T3'
+        screenshare:
+          publishOptions:
+            videoCodec: 'vp9'
+            scalabilityMode: 'L1T3'
+  ```
+
+  For H.264, set `videoCodec: 'h264'` and leave `scalabilityMode` out.
 - Apply both settings with `sudo bbb-conf --restart`.
-- The requester must write the `fileName` that `startRecordingResponse` returns into the recording events,
-  since H.264 recordings end in `.mkv`.
+- The requester must write the `fileName` that `startRecordingResponse` returns into the recording events, since
+  H.264 recordings, and VP9 ones with an H.264 backup, end in `.mkv`.
 
-LiveKit can also keep some clients from publishing a codec it allows. Such a client publishes VP8, with no
-error. For example, LiveKit 1.13.7 and earlier do not let Firefox on Linux publish H.264.
+Some clients publish VP8 anyway, with no error, because LiveKit or its client library keeps them from using the
+codec. Chromium-based browsers publish VP9; Firefox and recent Safari versions do not. LiveKit 1.13.7 and earlier
+do not let Firefox on Linux publish H.264.
 
-H.264 screen shares have two limits:
+`scalabilityMode: 'L1T3'` publishes VP9 without spatial layers. It has two costs:
 
-- The recorder drops a key frame that takes more than 2 s to arrive, and asks for another one. In H.264, some
-  key frames of a screen full of small text take that long from 2560x1440 up. The recording then shows screen
-  changes late, by several seconds at 3840x2160, or misses short ones. VP8 key frames are smaller, and take
-  that long only rarely, at 3840x2160.
+- An `hd` camera takes more upload. With `L1T3`, as in VP8, a camera is several streams: up to 300, 800 or 1500
+  kbps in all with BBB's `medium`, `high` or `hd` profile. With SVC, the limit is 200, 500 or 800 kbps, but Chrome
+  adds padding if the connection has room. In a test, SVC then took about 500, 1100 and 1100 kbps of upload.
+- BBB's default settings do not list `scalabilityMode`. BBB logs it as unknown and applies it, but
+  `bbb-apps-akka` does not start if `clientSettingsOverrideStrictValidation=true` is set.
+
+Without `scalabilityMode`, VP9 is recorded too, with these limits:
+
+- A camera is published with SVC, and its profile's bitrate covers every layer. Chrome then leaves out the largest
+  ones: `medium` is recorded at 320x240 instead of 640x480, and `high` and `hd` at 640x360 instead of 1280x720.
+- LiveKit drops the better of a screen share's two streams. Its viewers and the recorder get at most 5 frames a
+  second, and 1 to 3 when a detailed screen keeps changing.
+
+Some viewers' browsers cannot play VP9 or H.264: old Safari versions cannot play VP9, for example. LiveKit sends
+those viewers VP8, which can cause a codec regression. The recording then stops, as `recordingStopped` below
+describes. From two kinds of track, those viewers get no video at all:
+
+- a screen share;
+- a camera in `medium`, BBB's default profile, in H.264 or in VP9 with `scalabilityMode: 'L1T3'`.
+
+Screen shares have two limits:
+
+- The recorder drops a key frame that takes more than 2 s to arrive, and asks for another one. Some key frames of a
+  screen full of small text take that long, mostly from 2560x1440 up or when the presenter's upload is slow. H.264
+  reaches this limit most often, since its key frames are the largest. The recording can then show screen changes
+  late, by several seconds, or miss short ones.
+
+  On a slow upload, key frames can also lose packets, and a screen full of small text may not be recorded at all:
+  for example, at 2560x1600 with 2 Mbps.
 - Each key frame the recorder asks for is a full-size key frame that the presenter's browser sends to every
-  viewer. At 3840x2160, the browser can then send only key frames, seconds apart.
+  viewer. Even without these requests, the browser may send only key frames, a second or more apart, on a slow
+  upload or at 3840x2160.
 
-A smaller capture size, in `public.media.livekit.screenshare.constraints`, makes smaller key frames.
+A smaller capture size, in `public.media.livekit.screenshare.constraints`, makes smaller key frames. On a slow
+upload, that may not be enough.
 
 ### Debugging
 

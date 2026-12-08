@@ -128,17 +128,26 @@ func runLoss(t *testing.T, sc lossScenario) *lossRun {
 	publish, codec := pub.PublishVP8, oracle.CodecVP8
 
 	var err error
-	if sc.codec == corpus.CodecH264 {
+	switch sc.codec {
+	case corpus.CodecH264:
 		publish, codec = pub.PublishH264, oracle.CodecH264
 		opts.Schedule, err = corpus.GenerateH264(corpus.H264Options{
 			FPS: sc.fps, Duration: lossScheduleLen, KeySlicePackets: sc.keyPackets,
 			DeltaSlicePackets: lossDeltaPackets, SpreadUs: lossDeltaSpreadUs,
 		})
-	} else {
+	case corpus.CodecVP9:
+		publish, codec = pub.PublishVP9, oracle.CodecVP9
+		opts.Schedule, err = corpus.GenerateVP9(corpus.VP9Options{
+			FPS: sc.fps, Duration: lossScheduleLen, KeyPackets: sc.keyPackets,
+			DeltaPackets: lossDeltaPackets, SpreadUs: lossDeltaSpreadUs,
+		})
+	case "", corpus.CodecVP8:
 		opts.Schedule, err = corpus.GenerateVP8(corpus.VP8Options{
 			FPS: sc.fps, Duration: lossScheduleLen, KeyPackets: sc.keyPackets,
 			DeltaPackets: lossDeltaPackets, SpreadUs: lossDeltaSpreadUs,
 		})
+	default:
+		require.FailNow(t, "no loss schedule", "codec %q", sc.codec)
 	}
 	require.NoError(t, err)
 
@@ -185,14 +194,14 @@ func runLoss(t *testing.T, sc lossScenario) *lossRun {
 		trace, err := corpus.ReadFile(TracePath(r.Rec.Path, cam.SID))
 		require.NoError(t, err, "trace capture")
 
-		r.WebM, r.Trace = &oracle.Track{Codec: codec, Monotonic: true}, readTraceLoss(trace)
+		r.WebM, r.Trace = &oracle.Track{Codec: codec, Monotonic: true}, readTraceLoss(t, trace)
 
 		return r
 	}
 
 	out := ReadOutput(t, r.Rec, cam.SID)
 	require.Equal(t, codec, out.WebM.Codec)
-	r.WebM, r.Trace = out.WebM, readTraceLoss(out.Trace)
+	r.WebM, r.Trace = out.WebM, readTraceLoss(t, out.Trace)
 
 	return r
 }
@@ -269,9 +278,11 @@ type traceKey struct {
 	TS   uint32
 }
 
-func readTraceLoss(tr *corpus.Trace) *traceLoss {
+func readTraceLoss(t *testing.T, tr *corpus.Trace) *traceLoss {
+	t.Helper()
+
 	out := &traceLoss{}
-	keyStart := keyFrameStart(tr.Header.Codec)
+	keyStart := keyFrameStart(t, tr.Header.Codec)
 
 	var (
 		started    bool
@@ -469,8 +480,9 @@ func traceFrames(t *testing.T, trace *corpus.Trace, tr *PubTrack) map[uint32]int
 		keys[p.Frame] = p.Key
 	}
 
+	keyStart := keyFrameStart(t, trace.Header.Codec)
 	for _, r := range trace.Records {
-		if r.T == corpus.RecordRTP && !r.Pad && keyFrameStart(trace.Header.Codec)(r.Pay) {
+		if r.T == corpus.RecordRTP && !r.Pad && keyStart(r.Pay) {
 			f, ok := frames[r.TS]
 			assert.True(t, ok && keys[f], "the key frame read at %.1f ms maps to frame %d, not a key frame sent",
 				float64(r.AtUs)/1000, f)

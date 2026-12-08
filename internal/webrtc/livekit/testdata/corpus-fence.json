@@ -492,6 +492,248 @@
     "packetsLost": 0,
     "packetsDropped": 0
   },
+  "vp9-baseline": {
+    "file": "33cb21c47576a11d06d030f0c62931b1af0ba5b7722f7023e91e77a2112274e7",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 1250,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-c03-d11-30fps": {
+    "file": "ff97cf7da885cb6132dd9c3b2aea25aaeb8669bd6c276f73766dba0575fceb16",
+    "bufferRequestsUs": [
+      3534533,
+      4534533,
+      5534533
+    ],
+    "writerRequestsUs": [],
+    "packets": 1267,
+    "packetsLost": 1,
+    "packetsDropped": 1
+  },
+  "vp9-c11-dups-30fps": {
+    "file": "12e424960b9401ad66b2f944d1a999b558b0efc2d1eefc2049f8931764bc9743",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 502,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-c12-lkprobe-rtxdup": {
+    "file": "12e424960b9401ad66b2f944d1a999b558b0efc2d1eefc2049f8931764bc9743",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 502,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-c15-start-kfloss": {
+    "file": "a076c547c9012a144a45527052938419e36419a75d6a2f0860f78ce38cfd2bb8",
+    "bufferRequestsUs": [
+      202333,
+      1202333
+    ],
+    "writerRequestsUs": [],
+    "packets": 497,
+    "packetsLost": 0,
+    "packetsDropped": 4
+  },
+  "vp9-c15-start-midframe": {
+    "file": "a076c547c9012a144a45527052938419e36419a75d6a2f0860f78ce38cfd2bb8",
+    "bufferRequestsUs": [
+      2000000
+    ],
+    "writerRequestsUs": [],
+    "packets": 497,
+    "packetsLost": 0,
+    "packetsDropped": 3
+  },
+  "vp9-c17-eof-after-gap": {
+    "file": "2bea0c876f8e027f44937ac12842ef15efc12e55634c477e3113e0176b2b7a0b",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 197,
+    "packetsLost": 1,
+    "packetsDropped": 2
+  },
+  "vp9-c24-blackout-9s-seq2160": {
+    "file": "749a4e1bad8f746e20d6aa65b8a49566a322eb057df68c40208548349e0b7874",
+    "bufferRequestsUs": [
+      12500000
+    ],
+    "writerRequestsUs": [],
+    "packets": 1680,
+    "packetsLost": 2160,
+    "packetsDropped": 0
+  },
+  "vp9-c24-blackout-9s-seq3240": {
+    "file": "6f641f364aaa3e44e4d3a891edd889755a95423576426ea6f6e2a5509e12fdac",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [
+      12303000
+    ],
+    "packets": 2520,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-c24-resume-4s": {
+    "file": "c42c31ef3cd89040b633cf61823ed32f38b314e2169867a20f9d87ddc6b9208e",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 735,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-c24-start-stall-2500ms": {
+    "file": "190fc85f3ce361f90c5bb2c3a55344a48f1cef536f7442a80fc85c7d752b6916",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 740,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-after-marker": {
+    "file": "c42ce87dd262b2d7b04a3a2d8b2276613e7fd005ddc33a27eb7d19d3e6e8d086",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [
+      20413968
+    ],
+    "packets": 47,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-key-pair": {
+    "file": "3d6cbd3104436cd1146c62c5e1daccbe3d56787ea936790ed91477c9ee7f02f7",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 11,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-loss-holes": {
+    "file": "6e564ed2ae4dd4d007df2c6328816f1bfb62e52ea97e768fd7296176cf748c95",
+    "bufferRequestsUs": [
+      659392,
+      1710402,
+      2758769
+    ],
+    "writerRequestsUs": [],
+    "packets": 282,
+    "packetsLost": 10,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-loss-padding": {
+    "file": "3d3c505ff04832b268c7ab5693ac7f8a953856e023826cff0867f1abe674a26f",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 38,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-no-marker": {
+    "file": "3146b740f7c58561312c4f33e30f2421e8fcaf6df3b260512d31461726198e99",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 6,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-paced-key": {
+    "file": "85b87a69610a9c646c4022324414f29b69411e3a6ee9228318e9ea303f366df8",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 104,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-screen-cut": {
+    "file": "7c086d90620e173f81bec12f1defab8d594602759a3ec7c481249fb6bc8bf21a",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 153,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-start-no-base": {
+    "file": "8295af8e7ccdcb119ad0cfee2272495a134341f3a3ee340871675b0cf4e33a91",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [
+      220009
+    ],
+    "packets": 125,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-svc-down": {
+    "file": "b5be408064ee4beea3b9119ae09d6a9c84e83932d137c0366eac37735f95d057",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 34,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-svc-no-dd": {
+    "file": "cdf45d863315736b3325b93afac92348e964df3cfa173c7112d0f25b42bcbc91",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 16,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-chrome-switch-cut": {
+    "file": "c079c0370448fb4af2bb830d0c1ebb988e47f3e73e8504779c2a460b2f7d28da",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 51,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-padding-empty": {
+    "file": "ca69e245f48d719c1a87ba5511e8fc078ce76aece0624345740d478ae2c01440",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 190,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-padding-payload": {
+    "file": "ca69e245f48d719c1a87ba5511e8fc078ce76aece0624345740d478ae2c01440",
+    "bufferRequestsUs": [
+      2336333
+    ],
+    "writerRequestsUs": [],
+    "packets": 190,
+    "packetsLost": 0,
+    "packetsDropped": 9
+  },
+  "vp9-svc-baseline": {
+    "file": "3e91b66ad9fb0c3343a50c364e343f1c3fca18fe5e67f0cd80f8741bfe99bb8b",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 726,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-svc-start-no-base": {
+    "file": "e9a290491d757024f8eb795620979e5ed7eb4cfff14986e05cc95d7773d8a1f8",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [
+      4500,
+      1037833
+    ],
+    "packets": 733,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "vp9-wrap-seq-ts": {
+    "file": "428235c3ffeb4cf1cda30be874071a4e5f664d99f1255d5c879d47b7f740cfe3",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 364,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
   "wrap-dup-probe": {
     "file": "137297aafc3a52782fc8214324225858d845a92f141697c40a6d5e69e408209e",
     "bufferRequestsUs": [],

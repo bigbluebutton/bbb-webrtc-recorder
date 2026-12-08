@@ -112,6 +112,31 @@ const methods = {
     return {};
   },
 
+  // See RemoveHeaderExtension in browser_test.go. livekit-client sends LiveKit
+  // the same object it sets as the local description.
+  async removeHeaderExtension({ peer, uri }) {
+    await page(peer).evaluate(({ uri }) => {
+      const { setLocalDescription } = RTCPeerConnection.prototype;
+      RTCPeerConnection.prototype.setLocalDescription = function (desc) {
+        if (desc?.type === 'offer') {
+          const kept = (line) => !line.startsWith('a=extmap:') || !line.includes(uri);
+          desc.sdp = desc.sdp.split('\r\n').filter(kept).join('\r\n');
+        }
+
+        return setLocalDescription.call(this, desc);
+      };
+    }, { uri });
+
+    return {};
+  },
+
+  // See HeaderExtensions in browser_test.go.
+  async headerExtensions({ peer, trackSid }) {
+    return page(peer).evaluate(({ trackSid }) => (
+      window.e2eSender(trackSid).getParameters().headerExtensions.map((e) => e.uri)
+    ), { trackSid });
+  },
+
   // See PublishBBBMic in browser_test.go. The page keeps the capture's
   // stream, for unmuteBBBMic to publish again.
   async publishBBBMic({ peer, name }) {
@@ -207,10 +232,10 @@ const methods = {
   // one, three at most, become simulcast layers; a hidden profile is
   // published alone.
   //
-  // previewMs is CameraCapture.Preview; videoCodec and backupCodec are
-  // CameraCodec's.
-  async publishBBBCamera({ peer, name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec }) {
-    return page(peer).evaluate(async ({ name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec }) => {
+  // previewMs is CameraCapture.Preview; videoCodec, backupCodec and
+  // scalabilityMode are CameraCodec's.
+  async publishBBBCamera({ peer, name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec, scalabilityMode }) {
+    return page(peer).evaluate(async ({ name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec, scalabilityMode }) => {
       const { Track, VideoPreset } = window.LivekitClient;
       const profile = profiles.find((p) => p.id === profileId);
       if (!profile) throw new Error(`no camera profile ${profileId}`);
@@ -256,6 +281,7 @@ const methods = {
         dtx: true,
         videoCodec: videoCodec ?? 'vp8',
         ...(backupCodec === undefined ? {} : { backupCodec }),
+        scalabilityMode,
         degradationPreference: 'balanced',
         simulcast: presets.length > 1,
         videoEncoding,
@@ -273,7 +299,7 @@ const methods = {
         capture: { width: capture.width, height: capture.height, frameRate: capture.frameRate },
         encodings,
       };
-    }, { name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec });
+    }, { name, profiles, profileId, captureFrameRate, previewMs, videoCodec, backupCodec, scalabilityMode });
   },
 
   // See UnpublishCamera in browser_test.go.
@@ -313,8 +339,8 @@ const methods = {
   // share() in bigbluebutton-html5's imports/api/screenshare/client/bridge/livekit.ts:
   // the last preset is screenShareEncoding, the others are
   // screenShareSimulcastLayers.
-  async publishScreenCanvas({ peer, name, width, height, fps, videoCodec, presets }) {
-    return page(peer).evaluate(async ({ name, width, height, fps, videoCodec, presets }) => {
+  async publishScreenCanvas({ peer, name, width, height, fps, videoCodec, scalabilityMode, presets }) {
+    return page(peer).evaluate(async ({ name, width, height, fps, videoCodec, scalabilityMode, presets }) => {
       const { Track, VideoPreset } = window.LivekitClient;
       const canvas = document.createElement('canvas');
       canvas.width = width;
@@ -405,6 +431,7 @@ const methods = {
       const preset = (p) => new VideoPreset(p.width, p.height, p.maxBitrate, p.maxFramerate, 'medium');
       const pub = await window.e2eRoom.localParticipant.publishTrack(track, {
         videoCodec,
+        scalabilityMode: scalabilityMode || undefined,
         simulcast: true,
         screenShareEncoding: preset(presets[presets.length - 1]).encoding,
         screenShareSimulcastLayers: presets.slice(0, -1).map(preset),
@@ -413,7 +440,7 @@ const methods = {
       });
 
       return { trackSid: pub.trackSid };
-    }, { name, width, height, fps, videoCodec, presets });
+    }, { name, width, height, fps, videoCodec, scalabilityMode, presets });
   },
 
   // See DrawScreen in browser_test.go.

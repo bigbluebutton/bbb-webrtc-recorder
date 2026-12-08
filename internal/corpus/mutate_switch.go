@@ -156,3 +156,7 @@ func H264BlankClose(frames int) Op {
 
 // PauseH264 is Pause for an H.264 track, which has no picture ID.
 func PauseH264(fromUs, toUs int64) Op { return pause(fromUs, toUs, false) }
+
+// PauseVP9 is Pause for a VP9 track. LiveKit does not change its picture
+// IDs, so they keep the sender's count.
+func PauseVP9(fromUs, toUs int64) Op { return pause(fromUs, toUs, false) }

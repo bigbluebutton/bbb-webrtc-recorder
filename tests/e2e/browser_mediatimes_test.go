@@ -15,6 +15,7 @@ import (
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/config"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/pubsub/events"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/recorder"
 	"github.com/google/uuid"
@@ -100,13 +101,15 @@ func fullTracePayloads(t *testing.T) func(*Stack, map[string]any) {
 type readFrame struct {
 	TS   uint32
 	Read int64  // earliest read, µs since the trace's epoch
-	Data []byte // as the recorder writes it
+	Data []byte // as the recorder writes it, or a VP9 picture's vp9PictureData
+	// Layers counts the frames of a VP9 picture, one per spatial layer.
+	Layers int
 }
 
 // readFrames returns the frames of tr, a trace with whole payloads, in the
-// order of their first reads. A VP8 frame is its packets' payloads, less
-// their payload descriptors, in sequence order. An H.264 frame is its NAL
-// units in AVCC. An Opus frame is a packet.
+// order of their first reads. A VP8 frame is its packets' payloads, less their
+// payload descriptors, in sequence order. A VP9 picture is one frame here. An
+// H.264 frame is its NAL units in AVCC, and an Opus frame a packet.
 func readFrames(t *testing.T, tr *corpus.Trace) []*readFrame {
 	t.Helper()
 
@@ -174,20 +177,60 @@ func readFrames(t *testing.T, tr *corpus.Trace) []*readFrame {
 			continue
 		}
 
-		for _, p := range ps {
-			if tr.Header.Codec != corpus.CodecVP8 {
-				f.Data = append(f.Data, p.pay...)
-				continue
+		if tr.Header.Codec == corpus.CodecVP9 {
+			var layers [][]byte
+			for _, p := range ps {
+				var d codecs.VP9Packet
+				data, err := d.Unmarshal(p.pay)
+				require.NoError(t, err)
+				if d.B || len(layers) == 0 {
+					layers = append(layers, nil)
+				}
+				layers[len(layers)-1] = append(layers[len(layers)-1], data...)
 			}
+			f.Data, f.Layers = vp9PictureData(layers), len(layers)
 
-			var vp8 codecs.VP8Packet
-			_, err := vp8.Unmarshal(p.pay)
+			continue
+		}
+
+		for _, p := range ps {
+			data := p.pay
+			var err error
+			switch tr.Header.Codec {
+			case corpus.CodecOpus:
+			case corpus.CodecVP8:
+				data, err = (&codecs.VP8Packet{}).Unmarshal(p.pay)
+			default:
+				require.FailNow(t, "no depacketizer", "codec %q", tr.Header.Codec)
+			}
 			require.NoError(t, err)
-			f.Data = append(f.Data, vp8.Payload...)
+			f.Data = append(f.Data, data...)
 		}
 	}
 
 	return frames
+}
+
+// vp9PictureData joins the frames of a VP9 picture. The recorder rewrites the
+// uncompressed header of each frame but the last, to hide the frame. So the
+// result holds that header's parsed fields, without show_frame, instead of its
+// bytes. It is nil if one of those headers cannot be read.
+func vp9PictureData(frames [][]byte) []byte {
+	var data []byte
+	for i, f := range frames {
+		if i < len(frames)-1 {
+			h, err := corpus.ParseVP9Header(f)
+			if err != nil {
+				return nil
+			}
+			f = f[h.Len:]
+			h.Shown, h.Len = false, 0
+			data = fmt.Append(data, h)
+		}
+		data = append(data, f...)
+	}
+
+	return data
 }
 
 // pairedBlock is a WebM block and the frame it holds.
@@ -196,13 +239,14 @@ type pairedBlock struct {
 	Frame *readFrame
 }
 
-// pairBlocks pairs each block of the WebM at path with the frame that holds
-// the same bytes. Frames can share bytes, e.g. Opus silence, and the
-// recorder can skip one of them. A block then takes the one its PTS step
-// points at.
-func pairBlocks(t *testing.T, path string, frames []*readFrame, rate uint32) []pairedBlock {
+// pairBlocks pairs each block of o's file with the frame that holds the
+// same bytes. frames is what readFrames returns for o's trace. Frames can
+// share bytes, e.g. Opus silence, and the recorder can skip one of them. A
+// block then takes the one its PTS step points at.
+func pairBlocks(t *testing.T, o *Output, frames []*readFrame) []pairedBlock {
 	t.Helper()
 
+	h := o.Trace.Header
 	byData := map[string][]int{}
 	for i, f := range frames {
 		byData[string(f.Data)] = append(byData[string(f.Data)], i)
@@ -210,14 +254,21 @@ func pairBlocks(t *testing.T, path string, frames []*readFrame, rate uint32) []p
 
 	paired := make([]bool, len(frames))
 	var out []pairedBlock
-	for _, b := range readBlocks(t, path) {
+	for _, b := range readBlocks(t, o.FilePath) {
 		off := func(i int) int64 {
 			prev := out[len(out)-1]
-			return abs64(int64(int32(frames[i].TS-prev.Frame.TS)) - (b.PTS-prev.PTS)*int64(rate)/1000)
+			return abs64(int64(int32(frames[i].TS-prev.Frame.TS)) - (b.PTS-prev.PTS)*int64(h.ClockRate)/1000)
+		}
+
+		data := b.Data
+		if h.Codec == corpus.CodecVP9 {
+			layers, err := oracle.SplitVP9Block(data)
+			require.NoError(t, err, "block at %d ms", b.PTS)
+			data = vp9PictureData(layers)
 		}
 
 		pick := -1
-		for _, i := range byData[string(b.Data)] {
+		for _, i := range byData[string(data)] {
 			if !paired[i] && (pick < 0 || len(out) > 0 && off(i) < off(pick)) {
 				pick = i
 			}
@@ -373,7 +424,7 @@ func placeOnCaptureClockCut(ctx context.Context, t *testing.T, s *Stack, name st
 		Name:    name,
 		Start:   time.UnixMilli(started.MediaStartUTC),
 		Started: started,
-		Blocks:  pairBlocks(t, out.FilePath, readFrames(t, out.Trace), out.Trace.Header.ClockRate),
+		Blocks:  pairBlocks(t, out, readFrames(t, out.Trace)),
 		Clock:   clock,
 		Out:     out,
 	}

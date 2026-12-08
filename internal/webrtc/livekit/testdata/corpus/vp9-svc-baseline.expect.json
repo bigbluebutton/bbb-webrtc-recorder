@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "4 s clean VP9 camera of three spatial layers, 160x90, 320x180 and 640x360, sent in every picture and all shown. Each picture is one block: a superframe that shows only the 640x360 frame. The file is 640x360. 0 requests, every picture written. RED when the writer does not hide the lower layers' frames: 3 frames shown per block.",
+  "traces": [
+    "vp9-svc-baseline.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 120,
+    "max": 120
+  },
+  "packetsWritten": {
+    "min": 726,
+    "max": 726
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [640, 360]
+  }
+}

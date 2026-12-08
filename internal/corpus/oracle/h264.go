@@ -2,11 +2,9 @@ package oracle
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
@@ -294,45 +292,12 @@ type h264Frame struct {
 	err  error
 }
 
-// h264Packet is a packet read, with its sequence number unwrapped in read
-// order.
-type h264Packet struct {
-	seq int64
-	r   corpus.Record
-}
-
 // h264FramesRead depacketizes the frames read in tr, keyed by RTP
-// timestamp. A packet read again, such as an RTX copy, counts once.
+// timestamp.
 func h264FramesRead(tr *corpus.Trace) map[uint32]*h264Frame {
-	byTS := map[uint32][]h264Packet{}
-	seen := map[int64]bool{}
-	var (
-		seq     int64
-		prev    uint16
-		started bool
-	)
-	for _, r := range tr.Records {
-		if r.T != corpus.RecordRTP {
-			continue
-		}
-
-		if started {
-			seq += int64(int16(r.Seq - prev))
-		} else {
-			seq, started = int64(r.Seq), true
-		}
-		prev = r.Seq
-
-		if r.Pad || max(r.PLen, len(r.Pay)) == 0 || seen[seq] {
-			continue
-		}
-		seen[seq] = true
-		byTS[r.TS] = append(byTS[r.TS], h264Packet{seq: seq, r: r})
-	}
-
+	byTS, _ := packetsRead(tr)
 	frames := make(map[uint32]*h264Frame, len(byTS))
 	for ts, packets := range byTS {
-		slices.SortFunc(packets, func(a, b h264Packet) int { return cmp.Compare(a.seq, b.seq) })
 		f := &h264Frame{}
 		f.err = f.depacketize(packets)
 		frames[ts] = f
@@ -345,7 +310,7 @@ func h264FramesRead(tr *corpus.Trace) map[uint32]*h264Frame {
 // as RFC 6184 packs them: single NAL units, STAP-A and FU-A. The frame is
 // whole when its sequence numbers follow on, every FU-A ends, and its last
 // packet has the marker.
-func (f *h264Frame) depacketize(packets []h264Packet) error {
+func (f *h264Frame) depacketize(packets []readPacket) error {
 	fua := -1 // the open FU-A's offset in data
 	for i, p := range packets {
 		if i > 0 && p.seq != packets[i-1].seq+1 {

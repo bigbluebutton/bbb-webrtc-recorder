@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "class": "24",
+  "intent": "VP9 twin of c24-blackout-9s-seq3240: the same blackout at 360 packets/s, 3240 sequence numbers, past the jitter buffer's 3000. The buffer takes picture 360 for a new stream and counts no loss. Only the track buffer's follows flag shows the gap, since the recorder does not read the VP9 picture ID. The writer asks for a key frame and resumes at key picture 378, whose PTS must keep the 9.6 s gap. RED when every sample follows: pictures 360-377 are written (210) with no request. RED with the new-stream distance at 4000: the loss is counted, and the first request comes at 14.3 s.",
+  "traces": [
+    "vp9-c24-blackout-9s-seq3240.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 1,
+    "max": 1
+  },
+  "firstRequestMinMs": 12300,
+  "firstRequestMaxMs": 12310,
+  "written": {
+    "min": 192,
+    "max": 192
+  },
+  "packetsWritten": {
+    "min": 2520,
+    "max": 2520
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 4,
+    "videoDropped": {
+      "min": 18,
+      "max": 18
+    }
+  }
+}

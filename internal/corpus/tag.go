@@ -3,6 +3,8 @@ package corpus
 import (
 	"bytes"
 	"encoding/binary"
+
+	"github.com/pion/rtp/codecs"
 )
 
 // frameTag precedes the value TagFrame writes, so TaggedFrame can find it.
@@ -161,6 +163,27 @@ func TagH264Frame(payload []byte, v uint32) bool {
 
 	copy(nal[at:], frameTag)
 	binary.BigEndian.PutUint32(nal[at+len(frameTag):], v)
+
+	return true
+}
+
+// TagVP9Frame is TagFrame for a VP9 packet that starts a frame, so each
+// frame of a picture takes a tag. The tag goes right after the frame's
+// uncompressed header, where it stays when the recorder rewrites the header.
+func TagVP9Frame(payload []byte, v uint32) bool {
+	var p codecs.VP9Packet
+	frame, err := p.Unmarshal(payload)
+	if err != nil || !p.B {
+		return false
+	}
+
+	h, err := ParseVP9Header(frame)
+	if err != nil || len(frame) < h.Len+len(frameTag)+4 {
+		return false
+	}
+
+	copy(frame[h.Len:], frameTag)
+	binary.BigEndian.PutUint32(frame[h.Len+len(frameTag):], v)
 
 	return true
 }

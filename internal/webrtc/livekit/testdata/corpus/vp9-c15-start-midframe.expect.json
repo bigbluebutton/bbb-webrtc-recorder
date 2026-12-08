@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "15",
+  "intent": "VP9 twin of c15-start-midframe, in three spatial layers: the subscription starts inside the base layer of the first key picture. The rest of that layer expires at 2 s, and the other two layers reach the writer, which drops them and waits for key picture 60. The track buffer's report at the expiry is the only request: the writer sees that it is still due. RED when the track buffer does not report a loss before the first sample: the writer asks instead.",
+  "traces": [
+    "vp9-c15-start-midframe.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 1,
+    "max": 1
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 60,
+    "max": 60
+  },
+  "packetsWritten": {
+    "min": 497,
+    "max": 497
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 60,
+      "max": 60
+    },
+    "videoSize": [640, 360]
+  }
+}

@@ -3,25 +3,17 @@ package livekit
 import (
 	"bytes"
 	"encoding/binary"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
-	"testing/synctest"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
-	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// h264Media is the byte the live H.264 tests put where media would be.
-const h264Media = 0xa5
 
 func TestH264HeaderPrefix(t *testing.T) {
 	sps := corpus.H264SPS(640, 360)
 	pps := []byte{0x68, 0xcb, 0x83, 0xcb, 0x20}
-	media := bytes.Repeat([]byte{h264Media}, 40)
+	media := bytes.Repeat([]byte{liveMedia}, 40)
 	cat := func(parts ...[]byte) []byte { return slices.Concat(parts...) }
 	size := func(n int) []byte { return binary.BigEndian.AppendUint16(nil, uint16(n)) }
 	zeros := func(n int) []byte { return make([]byte, n) }
@@ -67,27 +59,9 @@ func TestH264HeaderPrefix(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pay := bytes.Clone(tt.pay)
-			got := h264HeaderPrefix(pay)
-			if len(tt.want) == 0 {
-				assert.Empty(t, got)
-			} else {
-				assert.Equal(t, tt.want, got)
-			}
-			assert.Equal(t, tt.pay, pay, "the packet is left as it is")
+			assertPrefix(t, h264HeaderPrefix, tt.pay, tt.want)
 		})
 	}
-}
-
-// h264WithMedia is r's payload with media past the header prefix that the
-// generator wrote.
-func h264WithMedia(r corpus.Record) []byte {
-	pay := r.Packet().Payload
-	for j := len(r.Pay); j < len(pay); j++ {
-		pay[j] = h264Media
-	}
-
-	return pay
 }
 
 // h264Live is an H.264 camera whose payloads carry media past their slice
@@ -115,13 +89,13 @@ func h264Live(t *testing.T) *corpus.Trace {
 			continue
 		case frame(r) == 5:
 			stap := []byte{0x58}
-			for _, nal := range [][]byte{h264WithMedia(tr.Records[i-1]), h264WithMedia(r)} {
+			for _, nal := range [][]byte{withMedia(tr.Records[i-1]), withMedia(r)} {
 				stap = binary.BigEndian.AppendUint16(stap, uint16(len(nal)))
 				stap = append(stap, nal...)
 			}
 			r.Pay, r.PLen = stap, len(stap)
 		default:
-			r.Pay = h264WithMedia(r)
+			r.Pay = withMedia(r)
 		}
 
 		if frame(r) == 30 && lost == 0 {
@@ -170,57 +144,12 @@ func h264Slices(p []byte) int {
 	return 0
 }
 
-func blockKeys(t *testing.T, file []byte) []bool {
-	t.Helper()
-
-	path := filepath.Join(t.TempDir(), "blocks.mkv")
-	require.NoError(t, os.WriteFile(path, file, 0o600))
-	_, blocks, err := oracle.ReadBlocks(path)
-	require.NoError(t, err)
-
-	keys := make([]bool, 0, len(blocks))
-	for _, b := range blocks {
-		keys = append(keys, b.Key)
-	}
-
-	return keys
-}
-
 // A header capture of an H.264 camera keeps no more than 8 media bytes per
 // slice, and replays to the blocks the live session wrote.
 func TestTraceCaptureH264(t *testing.T) {
-	in := h264Live(t)
 	for _, set := range [][]byte{corpus.H264SPS(640, 360), {0x68, 0xcb, 0x83, 0xcb, 0x20}} {
-		require.NotContains(t, set, byte(h264Media), "the media byte must tell media apart")
+		require.NotContains(t, set, byte(liveMedia), "the media byte must tell media apart")
 	}
 
-	var live, again captureRun
-	synctest.Test(t, func(t *testing.T) {
-		live = replayCaptured(t, headerCapture(), in)
-	})
-	got := live.read(t, 0)
-	synctest.Test(t, func(t *testing.T) {
-		again = replayCaptured(t, headerCapture(), got)
-	})
-
-	assert.Equal(t, corpus.CodecH264, got.Header.Codec)
-	assert.Equal(t, uint32(90000), got.Header.ClockRate)
-	assert.Equal(t, "bbb-webrtc-recorder devel traceCapture/header", got.Header.Generator)
-
-	captured := recordsOf(got, corpus.RecordRTP)
-	require.Len(t, captured, len(recordsOf(in, corpus.RecordRTP)))
-	for i, r := range captured {
-		assert.Equal(t, in.Records[i].PLen, r.PLen, "record %d keeps its length", i)
-		assert.LessOrEqual(t, bytes.Count(r.Pay, []byte{h264Media}), 8*h264Slices(in.Records[i].Pay),
-			"record %d: % x", i, r.Pay)
-	}
-
-	keys := blockKeys(t, live.r.file)
-	require.Len(t, keys, 50, "frames 0-29, then from key frame 40")
-	for i, key := range keys {
-		assert.Equal(t, i == 0 || i == 20 || i == 30, key, "block %d", i)
-	}
-	assert.Equal(t, keys, blockKeys(t, again.r.file), "the capture replays to the same blocks")
-	assert.Equal(t, live.r.packets, again.r.packets)
-	assert.Equal(t, microsOf(live.r.requests()), microsOf(again.r.requests()), "the same keyframe requests")
+	testHeaderCapture(t, h264Live(t), func(p []byte) int { return 8 * h264Slices(p) })
 }

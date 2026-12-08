@@ -36,8 +36,9 @@ func h264HighProfile(profileIDC uint8) bool {
 	return false
 }
 
-// h264BitReader reads an RBSP. The first failed read sets err; later reads
-// return 0, so callers check err after a group of reads and in every loop.
+// h264BitReader reads an RBSP or a VP9 header. The first failed read sets err;
+// later reads return 0, so callers check err after a group of reads and in
+// every loop.
 type h264BitReader struct {
 	b   []byte
 	pos int

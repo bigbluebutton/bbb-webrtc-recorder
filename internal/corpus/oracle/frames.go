@@ -84,3 +84,47 @@ func framesRead(tr *corpus.Trace) ([]readFrame, map[int64]bool) {
 
 	return frames, seqs
 }
+
+// readPacket is a packet read, with its sequence number unwrapped in read
+// order.
+type readPacket struct {
+	seq int64
+	r   corpus.Record
+}
+
+// packetsRead returns the media packets read in tr, keyed by RTP timestamp
+// and in sequence order, and their sequence numbers. A packet read again, such
+// as an RTX copy, counts once.
+func packetsRead(tr *corpus.Trace) (map[uint32][]readPacket, map[int64]bool) {
+	byTS := map[uint32][]readPacket{}
+	seen := map[int64]bool{}
+	var (
+		seq     int64
+		prev    uint16
+		started bool
+	)
+	for _, r := range tr.Records {
+		if r.T != corpus.RecordRTP {
+			continue
+		}
+
+		if started {
+			seq += int64(int16(r.Seq - prev))
+		} else {
+			seq, started = int64(r.Seq), true
+		}
+		prev = r.Seq
+
+		if r.Pad || max(r.PLen, len(r.Pay)) == 0 || seen[seq] {
+			continue
+		}
+		seen[seq] = true
+		byTS[r.TS] = append(byTS[r.TS], readPacket{seq: seq, r: r})
+	}
+
+	for _, packets := range byTS {
+		slices.SortFunc(packets, func(a, b readPacket) int { return cmp.Compare(a.seq, b.seq) })
+	}
+
+	return byTS, seen
+}

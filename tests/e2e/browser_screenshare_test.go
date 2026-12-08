@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
-	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus/oracle"
 	"github.com/google/uuid"
 	lkcodec "github.com/livekit/mediatransportutil/pkg/codec"
 	"github.com/livekit/protocol/livekit"
@@ -60,6 +59,12 @@ const (
 func TestBrowserH264ScreenShare(t *testing.T) {
 	RequireBrowser(t)
 
+	checkBrowserScreenShare(t, corpus.CodecH264, "")
+}
+
+// checkBrowserScreenShare runs TestBrowserH264ScreenShare's scenario, with its
+// checks, on a screen share in codec with livekit-client's scalabilityMode.
+func checkBrowserScreenShare(t *testing.T, codec corpus.Codec, scalabilityMode string) {
 	const (
 		width, height = 1920, 1080
 		// A new screen this often, as a presenter moves through slides and
@@ -84,9 +89,10 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 	)
 
 	s := NewStack(t, StackOptions{RecorderConfig: fullTracePayloads(t)})
-	room := "e2e-browser-h264-screen-" + uuid.NewString()[:8]
+	mime := "video/" + string(codec)
+	room := "e2e-browser-screen-" + uuid.NewString()[:8]
 	peer := s.NewBrowser().JoinAsBBB(room, "e2e-presenter")
-	screen := peer.PublishBBBScreenCanvas("screenshare", width, height, "h264")
+	screen := peer.PublishBBBScreenCanvas("screenshare", width, height, string(codec), scalabilityMode)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -95,7 +101,13 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, listed, screen.SID)
 	assert.Equal(t, livekit.TrackSource_SCREEN_SHARE, listed[screen.SID].Source, "the source LiveKit lists")
-	assert.Equal(t, []string{mimeH264, "video/vp8"}, publicationCodecs(listed[screen.SID]), "the codecs LiveKit lists")
+	require.Equal(t, []string{mime, "video/vp8"}, publicationCodecs(listed[screen.SID]), "the codecs LiveKit lists")
+	// Without scalabilityMode, LiveKit takes VP9 for one SVC stream.
+	mode := livekit.VideoLayer_ONE_SPATIAL_LAYER_PER_STREAM
+	if codec == corpus.CodecVP9 && scalabilityMode == "" {
+		mode = livekit.VideoLayer_MULTIPLE_SPATIAL_LAYERS_PER_STREAM
+	}
+	assert.Equal(t, mode, listed[screen.SID].Codecs[0].VideoLayerMode, "the layer mode LiveKit lists")
 
 	// livekit-client signals bbbScreenPresets as q and h, at the capture's
 	// size: both presets are larger.
@@ -103,8 +115,8 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 		{Quality: livekit.VideoQuality_LOW, Width: width, Height: height, Bitrate: uint32(bbbScreenPresets[0].MaxBitrate)},
 		{Quality: livekit.VideoQuality_MEDIUM, Width: width, Height: height, Bitrate: uint32(bbbScreenPresets[1].MaxBitrate)},
 	}
-	assert.Equal(t, layerSizes(layers), layerSizes(listedLayers(ctx, t, s.LiveKit, room, screen.SID, webrtc.MimeTypeH264)),
-		"the H.264 layers LiveKit lists")
+	assert.Equal(t, layerSizes(layers), layerSizes(listedLayers(ctx, t, s.LiveKit, room, screen.SID, mime)),
+		"the %s layers LiveKit lists", mime)
 
 	// LiveKit can ask either layer for a key frame. The count does not tell
 	// which subscriber a request is for, so any request passes the check.
@@ -118,7 +130,7 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 	}
 
 	rec := record(ctx, t, s, room, screen.SID)
-	assert.Equal(t, []string{mimeH264}, rec.Codecs, "startRecordingResponse codecs")
+	assert.Equal(t, []string{mime}, rec.Codecs, "startRecordingResponse codecs")
 
 	next := time.Now()
 	for scene := 1; scene <= screens; scene++ {
@@ -160,37 +172,36 @@ func TestBrowserH264ScreenShare(t *testing.T) {
 		t.Logf("sender %q: %s by %s, %d packets, %d PLIs", rid, st.Codec, st.EncoderImplementation, st.PacketsSent, st.PLICount)
 		if st.PacketsSent > 0 {
 			sent = true
-			assert.True(t, strings.EqualFold(mimeH264, st.Codec), "sender %q codec %s", rid, st.Codec)
+			assert.True(t, strings.EqualFold(mime, st.Codec), "sender %q codec %s", rid, st.Codec)
 		}
 	}
 	assert.True(t, sent, "Chromium sent the screen")
 
 	out := ReadOutput(t, rec, screen.SID)
-	mkv := out.WebM
-	t.Logf("mkv: blocks=%d h264Keyframes=%d size=%dx%d pts=[%d,%d] maxGap=%dms repeatedPTS=%d; trace: frames=%d plis=%v",
-		mkv.Blocks, mkv.H264Keyframes, mkv.Width, mkv.Height, mkv.FirstPTS, mkv.LastPTS, mkv.MaxGapMs,
-		len(mkv.DuplicatePTS), out.ReadFrames, out.PLIs)
+	webm := out.WebM
+	t.Logf("%s: blocks=%d keyFrames=%d size=%dx%d pts=[%d,%d] maxGap=%dms repeatedPTS=%d; trace: frames=%d plis=%v",
+		codec, webm.Blocks, codecKeyFrames(t, webm), webm.Width, webm.Height, webm.FirstPTS, webm.LastPTS, webm.MaxGapMs,
+		len(webm.DuplicatePTS), out.ReadFrames, out.PLIs)
 
-	require.Equal(t, oracle.CodecH264, mkv.Codec)
-	assert.Equal(t, fmt.Sprintf("%dx%d", width, height), fmt.Sprintf("%dx%d", mkv.Width, mkv.Height), "the track's size")
-	assert.NoError(t, mkv.CheckH264())
+	checkTrackCodec(t, codec, webm)
+	assert.Equal(t, fmt.Sprintf("%dx%d", width, height), fmt.Sprintf("%dx%d", webm.Width, webm.Height), "the track's size")
 	// Not CheckNoDuplicatePTS: LiveKit can switch the recorder's layer, and
 	// two layers' frames of one capture can then share a PTS.
-	assert.NoError(t, mkv.CheckMonotonic())
+	assert.NoError(t, webm.CheckMonotonic())
 
 	assertScreenFramesWritten(t, out, stopTailFrames)
 
-	require.GreaterOrEqual(t, len(mkv.PTS), 2, "blocks")
-	last := time.Duration(mkv.PTS[len(mkv.PTS)-1]-mkv.PTS[len(mkv.PTS)-2]) * time.Millisecond
-	span := time.Duration(mkv.LastPTS-mkv.FirstPTS)*time.Millisecond + last
+	require.GreaterOrEqual(t, len(webm.PTS), 2, "blocks")
+	last := time.Duration(webm.PTS[len(webm.PTS)-1]-webm.PTS[len(webm.PTS)-2]) * time.Millisecond
+	span := time.Duration(webm.LastPTS-webm.FirstPTS)*time.Millisecond + last
 	t.Run("ffmpeg", func(t *testing.T) {
-		checkDecodes(t, rec.Path, mkv.Blocks, span, time.Duration(mkv.MaxGapMs)*time.Millisecond)
+		checkDecodes(t, rec.Path, webm.Blocks, span, time.Duration(webm.MaxGapMs)*time.Millisecond)
 	})
 }
 
 // joinViewer joins room as a subscriber of every track, and reads what it
-// gets. It takes lksdk's default codecs, H.264 among them, as a browser
-// does, so LiveKit keeps sending H.264 (see
+// gets. It takes lksdk's default codecs, H.264 and VP9 among them, as a
+// browser does, so LiveKit keeps sending the screen share's codec (see
 // TestH264CodecRegressionStopsAsClosed). The channel it returns closes when
 // it subscribes to the track sid. It leaves when the test ends.
 func joinViewer(t *testing.T, s *Stack, room, identity, sid string) <-chan struct{} {
@@ -220,16 +231,16 @@ func joinViewer(t *testing.T, s *Stack, room, identity, sid string) <-chan struc
 	return subscribed
 }
 
-// screenFrame is an H.264 frame in a trace.
+// screenFrame is an H.264 or VP9 frame in a trace.
 type screenFrame struct {
 	TS      uint32
 	Packets int
 	Bytes   int
-	// Key reports that its first packet starts with an SPS, as LiveKit
-	// detects a key frame.
+	// Key reports that its first packet starts a key frame, by LiveKit's own
+	// test: in H.264, that packet starts with an SPS.
 	Key bool
-	// Complete reports that its first packet starts a NAL unit, and that
-	// every packet from it to the marker was read.
+	// Complete reports that its first packet starts a NAL unit, or a VP9
+	// frame, and that every packet from it to the marker was read.
 	Complete bool
 	// Span is the time from its first packet read to its last. The jitter
 	// buffer drops the frame when Span reaches its latency.
@@ -241,13 +252,43 @@ type screenFrame struct {
 	SampleSpan time.Duration
 }
 
+// paddingInFirstFrame returns the sequence numbers of the padding between
+// tr's first media packet and its first marker.
+//
+// The jitter buffer drops padding until its first sample, so this padding
+// leaves a gap in the first frame. The buffer drops that frame after its
+// latency, and asks for a key frame.
+func paddingInFirstFrame(tr *corpus.Trace) map[uint16]bool {
+	var first, marker uint16
+	media, marked := false, false
+	for _, r := range tr.Records {
+		if r.T != corpus.RecordRTP || r.Pad || marked {
+			continue
+		}
+		if !media || int16(r.Seq-first) < 0 {
+			first, media = r.Seq, true
+		}
+		marker, marked = r.Seq, r.M
+	}
+
+	inside := map[uint16]bool{}
+	for _, r := range tr.Records {
+		if r.T == corpus.RecordRTP && r.Pad && int16(r.Seq-first) > 0 && int16(r.Seq-marker) < 0 {
+			inside[r.Seq] = true
+		}
+	}
+
+	return inside
+}
+
 // screenFramesRead returns the frames of tr in the order of their first
 // reads. A packet read again, e.g. over RTX, counts at its first read.
 //
 // The samples follow the vendored jitter buffer
 // (third_party/media-sdk/jitter). A sample runs from a packet that starts a
-// NAL unit to the next marker, with no sequence gap (isComplete). The
-// buffer counts its latency from the sample's first packet (popReady).
+// NAL unit, or a VP9 frame, to the next marker, with no sequence gap
+// (isComplete). The buffer counts its latency from the sample's first packet
+// (popReady).
 //
 // LiveKit cuts a frame at a layer switch, and sends the new layer's key
 // frame right after it with no sequence gap. The cut frame has no marker,
@@ -261,12 +302,31 @@ type screenFrame struct {
 //
 // LiveKit 1.13.5 to 1.13.9 give padding a payload, which the buffer also
 // takes as a NAL unit with no marker. Padding read before any media never
-// reaches a sample: the buffer drops padding until its first sample. The
-// test takes padding from the first media read on, which can only lengthen
-// a sample.
+// reaches a sample, and padding inside the first frame leaves a gap there
+// (see paddingInFirstFrame). The test takes other padding from the first
+// media read on, which can only lengthen a sample.
+//
+// In VP9 such padding starts no frame. The buffer holds the frame behind it
+// for the latency, then drops the padding and asks for a key frame.
+//
 // Padding with no payload is a sample of its own (paddingDepacketizer in
 // trackbuffer.go).
-func screenFramesRead(tr *corpus.Trace) []screenFrame {
+func screenFramesRead(t *testing.T, tr *corpus.Trace) []screenFrame {
+	t.Helper()
+
+	var startsSample, startsKeyFrame func(payload []byte) bool
+	var padHold time.Duration
+	switch tr.Header.Codec {
+	case corpus.CodecH264:
+		startsSample, startsKeyFrame = (&codecs.H264Packet{}).IsPartitionHead, lkcodec.IsH264KeyFrame
+	case corpus.CodecVP9:
+		startsSample = (&codecs.VP9Packet{}).IsPartitionHead
+		startsKeyFrame = func(payload []byte) bool { return lkcodec.IsVP9KeyFrame(nil, payload) }
+		padHold = videoJitterLatency
+	default:
+		require.FailNow(t, "no frame starts", "codec %q", tr.Header.Codec)
+	}
+
 	type frameReads struct {
 		first, last int64  // µs
 		head, tail  uint16 // the lowest and highest sequence numbers read
@@ -276,18 +336,19 @@ func screenFramesRead(tr *corpus.Trace) []screenFrame {
 		lens        map[uint16]int // payload length by sequence number
 	}
 
-	read := map[uint16]bool{} // media and padding
+	dropped := paddingInFirstFrame(tr)
+	read := map[uint16]bool{} // media, and padding outside the first frame
 	var order []uint32
 	frames := map[uint32]*frameReads{}
 	pads := map[uint16]int64{} // the reads of padding with a payload, by sequence number
 	for _, r := range tr.Records {
-		if r.T != corpus.RecordRTP || read[r.Seq] {
+		if r.T != corpus.RecordRTP || read[r.Seq] || dropped[r.Seq] {
 			continue
 		}
 		read[r.Seq] = true
 		if r.Pad {
 			if len(r.Pay) > 0 && len(order) > 0 {
-				pads[r.Seq] = r.AtUs
+				pads[r.Seq] = r.AtUs - padHold.Microseconds()
 			}
 
 			continue
@@ -312,10 +373,10 @@ func screenFramesRead(tr *corpus.Trace) []screenFrame {
 		}
 	}
 
-	// readUpTo reports whether f's first packet starts a NAL unit, and
-	// every packet from it to last was read.
+	// readUpTo reports whether f's first packet starts a sample, and every
+	// packet from it to last was read.
 	readUpTo := func(f *frameReads, last uint16) bool {
-		if !(&codecs.H264Packet{}).IsPartitionHead(f.headPay) {
+		if !startsSample(f.headPay) {
 			return false
 		}
 		for seq := f.head; seq != last; seq++ {
@@ -350,7 +411,7 @@ func screenFramesRead(tr *corpus.Trace) []screenFrame {
 	for _, ts := range order {
 		f := frames[ts]
 		sf := screenFrame{
-			TS: ts, Packets: len(f.lens), Key: lkcodec.IsH264KeyFrame(f.headPay),
+			TS: ts, Packets: len(f.lens), Key: startsKeyFrame(f.headPay),
 			Complete:   f.marked && readUpTo(f, f.marker),
 			Span:       time.Duration(f.last-f.first) * time.Microsecond,
 			SampleSpan: time.Duration(f.last-sampleFirst(f.head, f.first)) * time.Microsecond,
@@ -367,51 +428,89 @@ func screenFramesRead(tr *corpus.Trace) []screenFrame {
 // TestScreenFrameSamples checks the samples screenFramesRead finds on a
 // synthetic trace. It runs without a browser.
 func TestScreenFrameSamples(t *testing.T) {
-	var records []corpus.Record
-	add := func(atMs int64, seq uint16, ts uint32, marker, pad bool, pay ...byte) {
-		records = append(records, corpus.Record{
-			T: corpus.RecordRTP, AtUs: atMs * 1000, Seq: seq, TS: ts, M: marker, Pad: pad, PLen: len(pay), Pay: pay,
+	for _, c := range []struct {
+		codec                             corpus.Codec
+		keyStart, keyEnd, delta, cutDelta []byte
+		afterPadding                      time.Duration // the sample of the frame after padding with a payload
+	}{
+		{corpus.CodecH264, []byte{0x67, 0x42}, []byte{0x65, 0x88}, []byte{0x41, 0x9a}, []byte{0x7c, 0x85}, 50 * time.Millisecond},
+		{corpus.CodecVP9, []byte{0x08, 0x82}, []byte{0x04, 0x00}, []byte{0x4c, 0x86}, []byte{0x48, 0x86}, videoJitterLatency + 50*time.Millisecond},
+	} {
+		t.Run(string(c.codec), func(t *testing.T) {
+			var records []corpus.Record
+			add := func(atMs int64, seq uint16, ts uint32, marker, pad bool, pay ...byte) {
+				records = append(records, corpus.Record{
+					T: corpus.RecordRTP, AtUs: atMs * 1000, Seq: seq, TS: ts, M: marker, Pad: pad, PLen: len(pay), Pay: pay,
+				})
+			}
+			padding := make([]byte, 255)
+
+			add(0, 1, 900, false, true, padding...)
+			add(100, 2, 1000, false, false, c.keyStart...)
+			add(150, 3, 1000, true, false, c.keyEnd...)
+			// Two cut frames, then a key frame.
+			add(200, 4, 2000, false, false, c.cutDelta...)
+			add(250, 5, 2001, false, false, c.cutDelta...)
+			add(300, 6, 2002, false, false, c.keyStart...)
+			add(700, 7, 2002, true, false, c.keyEnd...)
+			add(800, 8, 2002, false, true, padding...)
+			add(850, 9, 3000, true, false, c.delta...)
+			add(900, 10, 3000, false, true)
+			add(950, 11, 4000, true, false, c.delta...)
+			// A cut frame, then a sequence gap: 13 is never read.
+			add(1000, 12, 5000, false, false, c.cutDelta...)
+			add(1100, 14, 6000, true, false, c.delta...)
+
+			samples := map[uint32]time.Duration{}
+			var keys []uint32
+			for _, f := range screenFramesRead(t, &corpus.Trace{Header: corpus.Header{Codec: c.codec}, Records: records}) {
+				if f.Complete {
+					samples[f.TS] = f.SampleSpan
+				}
+				if f.Key {
+					keys = append(keys, f.TS)
+				}
+				if f.TS == 2002 {
+					assert.Equal(t, 400*time.Millisecond, f.Span, "the key frame's own span")
+				}
+			}
+			assert.Equal(t, map[uint32]time.Duration{
+				1000: 50 * time.Millisecond, 2002: 500 * time.Millisecond, 3000: c.afterPadding, 4000: 0, 6000: 0,
+			}, samples, "the sample spans of the complete frames")
+			assert.Equal(t, []uint32{1000, 2002}, keys, "the key frames")
+
+			// Padding before, inside and after the first frame.
+			records = []corpus.Record{{T: corpus.RecordPLI}}
+			add(0, 1, 900, false, true)
+			add(50, 2, 900, false, true)
+			// 4 and 5 are read before 3, and 7 after 8.
+			add(90, 4, 1000, false, true)
+			add(95, 5, 1000, false, false, c.keyEnd...)
+			add(100, 3, 1000, false, false, c.keyStart...)
+			add(120, 6, 1000, false, true, padding...)
+			add(150, 8, 1000, true, false, c.keyEnd...)
+			add(160, 7, 1000, false, true)
+			add(200, 9, 1000, false, true)
+			add(300, 10, 2000, false, false, c.keyStart...)
+			add(350, 11, 2000, true, false, c.keyEnd...)
+
+			tr := &corpus.Trace{Header: corpus.Header{Codec: c.codec}, Records: records}
+			assert.Equal(t, map[uint16]bool{4: true, 6: true, 7: true}, paddingInFirstFrame(tr), "the padding inside the first frame")
+			complete := map[uint32]bool{}
+			for _, f := range screenFramesRead(t, tr) {
+				complete[f.TS] = f.Complete
+			}
+			assert.Equal(t, map[uint32]bool{1000: false, 2000: true}, complete, "the complete frames")
 		})
 	}
-	sps, idr, delta, fuStart := []byte{0x67, 0x42}, []byte{0x65, 0x88}, []byte{0x41, 0x9a}, []byte{0x7c, 0x85}
-	padding := make([]byte, 255)
-
-	add(0, 1, 900, false, true, padding...)
-	add(100, 2, 1000, false, false, sps...)
-	add(150, 3, 1000, true, false, idr...)
-	// Two cut frames, then a key frame.
-	add(200, 4, 2000, false, false, fuStart...)
-	add(250, 5, 2001, false, false, fuStart...)
-	add(300, 6, 2002, false, false, sps...)
-	add(700, 7, 2002, true, false, idr...)
-	add(800, 8, 2002, false, true, padding...)
-	add(850, 9, 3000, true, false, delta...)
-	add(900, 10, 3000, false, true)
-	add(950, 11, 4000, true, false, delta...)
-	// A cut frame, then a sequence gap: 13 is never read.
-	add(1000, 12, 5000, false, false, fuStart...)
-	add(1100, 14, 6000, true, false, delta...)
-
-	samples := map[uint32]time.Duration{}
-	for _, f := range screenFramesRead(&corpus.Trace{Records: records}) {
-		if f.Complete {
-			samples[f.TS] = f.SampleSpan
-		}
-		if f.TS == 2002 {
-			assert.Equal(t, 400*time.Millisecond, f.Span, "the key frame's own span")
-		}
-	}
-	assert.Equal(t, map[uint32]time.Duration{
-		1000: 50 * time.Millisecond, 2002: 500 * time.Millisecond, 3000: 50 * time.Millisecond, 4000: 0, 6000: 0,
-	}, samples, "the sample spans of the complete frames")
 }
 
 // assertScreenFramesWritten checks the frames of out's trace, which must
 // hold whole payloads (fullTracePayloads), against its file.
 //
 // A complete frame is slow when its SampleSpan is slowFrameSpan or more.
-// Only then may the recorder send a packet_drop request, and a slow frame
-// may be missing from the file.
+// Only a slow frame, or padding in the first frame, may make the recorder
+// send a packet_drop request. A slow frame may be missing from the file.
 //
 // The file must hold every complete key frame whose own Span is under
 // slowFrameSpan, from the first one read. This includes a slow key frame,
@@ -428,7 +527,7 @@ func assertScreenFramesWritten(t *testing.T, out *Output, stopTailFrames int) {
 	t.Helper()
 
 	written := map[uint32]bool{}
-	for _, b := range pairBlocks(t, out.FilePath, readFrames(t, out.Trace), out.Trace.Header.ClockRate) {
+	for _, b := range pairBlocks(t, out, readFrames(t, out.Trace)) {
 		written[b.Frame.TS] = true
 	}
 
@@ -436,7 +535,7 @@ func assertScreenFramesWritten(t *testing.T, out *Output, stopTailFrames int) {
 	var slowest time.Duration
 	var missing []string
 	started, dropped := false, false
-	for _, f := range screenFramesRead(out.Trace) {
+	for _, f := range screenFramesRead(t, out.Trace) {
 		isSlow := f.Complete && f.SampleSpan >= slowFrameSpan
 		if f.Complete {
 			complete, slowest = complete+1, max(slowest, f.SampleSpan)
@@ -474,9 +573,13 @@ func assertScreenFramesWritten(t *testing.T, out *Output, stopTailFrames int) {
 		out.ReadFrames, complete, slow, out.WebM.Blocks, unwritable, required, len(missing), slowest)
 	assert.Positive(t, required, "complete key frames that arrived within %v", slowFrameSpan)
 	assert.Empty(t, missing, "complete key frames that arrived within %v but are not in the file", slowFrameSpan)
-	// With a slow frame in the run, packet_drop requests are not counted.
-	if slow == 0 {
-		assert.Zero(t, out.PLIs[reasonPacketDrop], "packet_drop key frame requests with no frame slower than %v", slowFrameSpan)
+	padding := len(paddingInFirstFrame(out.Trace))
+	if padding > 0 {
+		t.Logf("padding packets in the first frame: %d", padding)
+	}
+	if slow == 0 && padding == 0 {
+		assert.Zero(t, out.PLIs[reasonPacketDrop],
+			"packet_drop key frame requests with no frame slower than %v, and no padding in the first frame", slowFrameSpan)
 	}
 	assert.LessOrEqual(t, out.WebM.Blocks, out.ReadFrames, "frames written but never read")
 	assert.LessOrEqual(t, out.ReadFrames-out.WebM.Blocks, stopTailFrames+unwritable, "frames read but not written")

@@ -57,10 +57,10 @@ type TrackOptions struct {
 	Name string
 	// Source defaults to CAMERA for video and MICROPHONE for audio.
 	Source livekit.TrackSource
-	// Schedule is the sent schedule (corpus.GenerateVP8, GenerateH264 or
-	// GenerateOpus): each record's packet is written at its atUs from the
-	// track's start. It loops until the track stops, continuing sequence
-	// numbers, timestamps and VP8 picture IDs.
+	// Schedule is the sent schedule, e.g. from corpus.GenerateVP8. Each
+	// record's packet is written at its atUs from the track's start. It
+	// loops until the track stops, continuing sequence numbers, timestamps
+	// and VP8 picture IDs.
 	Schedule *corpus.Trace
 	// KeyframeDelay is the encoder's PLI response time: the first frame due
 	// at least this long after a PLI goes out as a key frame. PLIs while one
@@ -82,7 +82,8 @@ type TrackOptions struct {
 	Width, Height int
 	// TagFrames writes each frame's index into its first packet, after the
 	// codec's header, for corpus.TaggedFrame to read from the recording. An
-	// H.264 frame takes it in its first slice (corpus.TagH264Frame).
+	// H.264 frame takes it in its first slice (corpus.TagH264Frame), and a
+	// VP9 picture in each of its frames (corpus.TagVP9Frame).
 	TagFrames bool
 	// TagOffset is added to each frame index TagFrames writes. Simulcast
 	// layers use different offsets, so a tag read from the recording shows
@@ -149,6 +150,7 @@ var (
 		ClockRate:   90000,
 		SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
 	}
+	vp9Capability = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP9, ClockRate: 90000, SDPFmtpLine: "profile-id=0"}
 )
 
 // PublishVP8 publishes a VP8 track sending o.Schedule.
@@ -160,6 +162,12 @@ func (p *Publisher) PublishVP8(o TrackOptions) *PubTrack {
 // size defaults to GenerateH264's.
 func (p *Publisher) PublishH264(o TrackOptions) *PubTrack {
 	return p.publishCamera(h264Capability, o, 640, 360)
+}
+
+// PublishVP9 publishes a VP9 track sending o.Schedule. The signalled size
+// defaults to GenerateVP9's.
+func (p *Publisher) PublishVP9(o TrackOptions) *PubTrack {
+	return p.publishCamera(vp9Capability, o, 640, 360)
 }
 
 func (p *Publisher) publishCamera(c webrtc.RTPCodecCapability, o TrackOptions, width, height int) *PubTrack {
@@ -227,6 +235,13 @@ func (p *Publisher) PublishH264Simulcast(name string, layers ...TrackOptions) []
 	return p.publishSimulcast(h264Capability, name, layers)
 }
 
+// PublishVP9Simulcast is PublishVP8Simulcast for VP9 layers.
+func (p *Publisher) PublishVP9Simulcast(name string, layers ...TrackOptions) []*PubTrack {
+	p.t.Helper()
+
+	return p.publishSimulcast(vp9Capability, name, layers)
+}
+
 func (p *Publisher) publishSimulcast(c webrtc.RTPCodecCapability, name string, layers []TrackOptions) []*PubTrack {
 	t := p.t
 	t.Helper()
@@ -284,7 +299,7 @@ func newPubTrack(t *testing.T, c webrtc.RTPCodecCapability, kind corpus.Kind, o 
 	}
 
 	tr := &PubTrack{Kind: kind, opts: o, codec: codec, done: make(chan struct{})}
-	tr.frames = scheduleFrames(o.Schedule.Records, keyFrameStart(codec))
+	tr.frames = scheduleFrames(o.Schedule.Records, keyFrameStart(t, codec))
 	require.NotEmpty(t, tr.frames, "schedule %s has no packets", o.Name)
 
 	if kind == corpus.KindVideo {
@@ -685,17 +700,16 @@ func nextKeyFrame(frames []schedFrame, i int) int {
 	return i
 }
 
-// tag writes the frame tag v into payload, packet j of its frame. An H.264
-// frame takes it in the packet that starts its first slice, which need not
-// be its first packet.
+// tag writes the frame tag v into payload, packet j of its frame.
+// TagH264Frame and TagVP9Frame choose the packets to tag themselves, which
+// need not be the first.
 func (tr *PubTrack) tag(payload []byte, j int, key bool, v uint32) {
-	if tr.codec == corpus.CodecH264 {
+	switch {
+	case tr.codec == corpus.CodecH264:
 		corpus.TagH264Frame(payload, v)
-
-		return
-	}
-
-	if j == 0 {
+	case tr.codec == corpus.CodecVP9:
+		corpus.TagVP9Frame(payload, v)
+	case j == 0:
 		corpus.TagFrame(payload, tr.Kind, key, v)
 	}
 }
@@ -825,10 +839,15 @@ func templateKeyFrame(t *testing.T, codec corpus.Codec, frames []schedFrame, wid
 		g   *corpus.Trace
 		err error
 	)
-	if codec == corpus.CodecH264 {
-		g, err = corpus.GenerateH264(corpus.H264Options{FPS: 1, Frames: 1, Width: width, Height: height})
-	} else {
+	switch codec {
+	case corpus.CodecVP8:
 		g, err = corpus.GenerateVP8(corpus.VP8Options{FPS: 1, Frames: 1, Width: width, Height: height})
+	case corpus.CodecH264:
+		g, err = corpus.GenerateH264(corpus.H264Options{FPS: 1, Frames: 1, Width: width, Height: height})
+	case corpus.CodecVP9:
+		g, err = corpus.GenerateVP9(corpus.VP9Options{FPS: 1, Frames: 1, Width: width, Height: height})
+	default:
+		require.FailNow(t, "no key frame generator", "codec %q", codec)
 	}
 	require.NoError(t, err)
 
@@ -837,14 +856,22 @@ func templateKeyFrame(t *testing.T, codec corpus.Codec, frames []schedFrame, wid
 
 // keyFrameStart returns the test for a packet of codec that starts a key
 // frame. As in LiveKit, an H.264 packet starts one when it carries an SPS.
-func keyFrameStart(codec corpus.Codec) func([]byte) bool {
+func keyFrameStart(t *testing.T, codec corpus.Codec) func([]byte) bool {
+	t.Helper()
+
 	switch codec {
 	case corpus.CodecVP8:
 		return isVP8KeyFrameStart
 	case corpus.CodecH264:
 		return lkcodec.IsH264KeyFrame
-	default:
+	case corpus.CodecVP9:
+		return func(p []byte) bool { return lkcodec.IsVP9KeyFrame(nil, p) }
+	case corpus.CodecOpus:
 		return func([]byte) bool { return false }
+	default:
+		require.FailNow(t, "no key frame test", "codec %q", codec)
+
+		return nil
 	}
 }
 

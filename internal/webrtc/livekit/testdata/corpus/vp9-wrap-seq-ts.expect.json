@@ -1,0 +1,34 @@
+{
+  "v": 1,
+  "class": "wrap",
+  "intent": "VP9 twin of wrap-seq-ts-pic. The sequence number wraps at 2.2 s, and seq 0 is repaired over RTX 50 ms later. The RTP timestamp wraps at key picture 90, at 3 s. No requests, no loss, every picture written. RED when the frame writer takes the ticks since the previous frame in 64 bits rather than 32: every PTS from the wrap on is wrong.",
+  "traces": [
+    "vp9-wrap-seq-ts.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 180,
+    "max": 180
+  },
+  "packetsWritten": {
+    "min": 364,
+    "max": 364
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    }
+  }
+}

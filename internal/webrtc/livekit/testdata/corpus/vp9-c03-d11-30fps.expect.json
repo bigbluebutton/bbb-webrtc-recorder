@@ -1,0 +1,48 @@
+{
+  "v": 1,
+  "class": "3",
+  "intent": "VP9 twin of c03-d11-30fps, in three spatial layers: picture 100 loses a packet of its base layer, never repaired. The jitter buffer releases the other two layers alone, in a sample that does not follow. The writer drops pictures 100-179 until key picture 180. The track buffer asks 200-240 ms after the reveal, not at the 2 s expiry, and once a second while no key picture follows: 3 requests. RED when the early gap request is removed: the first one comes at the 2 s expiry. RED when the track buffer's key frame hint misses VP9 key pictures: it asks again 1 s after key picture 180 (4 requests). RED when every sample counts as following: picture 100 is written without its base layer.",
+  "traces": [
+    "vp9-c03-d11-30fps.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 3,
+    "max": 3
+  },
+  "bufferRequestsMs": [
+    {
+      "min": 3534.533,
+      "max": 3574.533
+    },
+    {
+      "min": 4534.533,
+      "max": 4574.533
+    },
+    {
+      "min": 5534.533,
+      "max": 5574.533
+    }
+  ],
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 130,
+    "max": 130
+  },
+  "packetsWritten": {
+    "min": 1267,
+    "max": 1267
+  },
+  "packetsLostMax": 1,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 3,
+    "videoDropped": {
+      "min": 80,
+      "max": 80
+    }
+  }
+}

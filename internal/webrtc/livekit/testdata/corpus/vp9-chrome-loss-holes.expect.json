@@ -1,0 +1,52 @@
+{
+  "v": 1,
+  "class": "vp9",
+  "intent": "LiveKit 1.13.7 leaves holes in the sequence numbers, which nothing fills. The sample after a hole does not follow, so the writer drops every picture from the first hole to the next key picture. The track buffer asks early for that hole, and once a second while no key picture comes: 3 requests. RED when a hole counts as padding unless a packet in it was read: all 57 pictures are written.",
+  "traces": [
+    "vp9-chrome-loss-holes.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 3,
+    "max": 3
+  },
+  "bufferRequestsMs": [
+    {
+      "min": 659.3,
+      "max": 659.5
+    },
+    {
+      "min": 1710.3,
+      "max": 1710.5
+    },
+    {
+      "min": 2758.7,
+      "max": 2758.9
+    }
+  ],
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 10,
+    "max": 10
+  },
+  "packetsWritten": {
+    "min": 282,
+    "max": 282
+  },
+  "packetsLostMax": 10,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 47,
+      "max": 47
+    },
+    "videoSize": [1280, 720]
+  },
+  "residuals": [
+    "written: ideal 57, pinned 10: the picture IDs on both sides of each hole are consecutive, but the recorder does not read them, so it takes the hole for a loss"
+  ]
+}

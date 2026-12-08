@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "1",
+  "intent": "Screen share: the packets of the key picture arrive over 1.44 s. The track buffer waits for all of them, and asks for nothing. RED when a frame that takes over 1.3 s to arrive counts as lost: nothing is written.",
+  "traces": [
+    "vp9-chrome-paced-key.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 2,
+    "max": 2
+  },
+  "packetsWritten": {
+    "min": 104,
+    "max": 104
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [1920, 1080]
+  }
+}
