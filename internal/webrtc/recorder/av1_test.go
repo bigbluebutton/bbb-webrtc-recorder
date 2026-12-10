@@ -3,7 +3,6 @@ package recorder
 import (
 	"bytes"
 	"errors"
-	"path/filepath"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -11,7 +10,6 @@ import (
 	"github.com/Eyevinn/mp4ff/av1"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/types"
 	"github.com/pion/rtp"
-	"github.com/pion/rtp/codecs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -671,16 +669,6 @@ func TestAV1FramesReportsTheLossThatIsNotRoutine(t *testing.T) {
 }
 
 func TestWebmRecorderAV1NeverWritesAUnitWithoutASequenceHeader(t *testing.T) {
-	codec := &Codec{
-		MimeType:        "video/x-test-av1",
-		Video:           true,
-		ClockRate:       90000,
-		MatroskaID:      "V_AV1",
-		WebM:            true,
-		NewDepacketizer: func() rtp.Depacketizer { return &codecs.AV1Depacketizer{} },
-		KeyFrameStart:   func(*rtp.Packet) bool { return false },
-		newFrames:       func() framesFunc { return new(av1Track).frames },
-	}
 	stream := newAV1TestStream(t, av1TestSeq420(320, 240))
 	key := []av1TestOBU{stream.sh, stream.frame(av1TestFrame{})}
 	inter := []av1TestOBU{stream.frame(av1TestInter)}
@@ -688,10 +676,7 @@ func TestWebmRecorderAV1NeverWritesAUnitWithoutASequenceHeader(t *testing.T) {
 	want := func(obus []av1TestOBU) string { return string(av1TestDelta(0, obus...).data) }
 
 	synctest.Test(t, func(t *testing.T) {
-		rec := NewWebmRecorder(filepath.Join(t.TempDir(), "camera.webm"), 0o600, 256, 32, true, false)
-		rec.WithContext(testSessionContext())
-		rec.SetHasVideo(true)
-		require.NoError(t, rec.SetVideoCodec(codec))
+		rec, _ := newAV1Recorder(t)
 		s := &vp9Stream{rec: rec}
 		push := func(follows, whole bool, obus []av1TestOBU) {
 			sample := s.sample(av1TestPacketizer{mtu: 100}.packetize(av1TestRaw(obus)...))

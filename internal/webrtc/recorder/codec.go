@@ -91,7 +91,25 @@ var (
 		newFrames: stateless(vp9Frames),
 	}
 
-	registry = []*Codec{CodecVP8, CodecOpus, CodecH264, CodecVP9}
+	CodecAV1 = &Codec{
+		MimeType:        "video/av1",
+		Video:           true,
+		ClockRate:       90000,
+		MatroskaID:      "V_AV1",
+		WebM:            true,
+		NewDepacketizer: func() rtp.Depacketizer { return &codecs.AV1Depacketizer{} },
+		// A key unit sent with W = 0 or N = 0 fails this test, though the
+		// frames function writes it. So does one whose frame OBU has an
+		// obu_size of 32 or more and no extension header: LiveKit reads
+		// obu_size as the frame header. After a gap, the track buffer asks
+		// for key frames until one passes.
+		KeyFrameStart: func(p *rtp.Packet) bool {
+			return p != nil && !p.Padding && lkcodec.IsAV1KeyFrame(p.Payload)
+		},
+		newFrames: func() framesFunc { return new(av1Track).frames },
+	}
+
+	registry = []*Codec{CodecVP8, CodecOpus, CodecH264, CodecVP9, CodecAV1}
 )
 
 // TakesSamples reports whether the codec splits a jitter-buffer sample into

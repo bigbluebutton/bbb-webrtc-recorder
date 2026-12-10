@@ -221,13 +221,14 @@ func vp9Pictures(t *testing.T, name string) [][][]byte {
 	}
 }
 
-// vp9PictureHashes decodes file with ffmpeg and returns the hash of each
-// picture, scaled to size.
-func vp9PictureHashes(t *testing.T, file, size string) []string {
+// pictureHashes returns the hash of each picture of file, scaled to size.
+// decoder is ffmpeg's options for another decoder than its default one.
+func pictureHashes(t *testing.T, file, size string, decoder ...string) []string {
 	t.Helper()
 
-	out, err := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-xerror",
-		"-i", file, "-vf", "scale="+size, "-f", "framemd5", "-").CombinedOutput()
+	args := append([]string{"-nostdin", "-v", "error", "-xerror"}, decoder...)
+	args = append(args, "-i", file, "-vf", "scale="+size, "-f", "framemd5", "-")
+	out, err := exec.Command("ffmpeg", args...).CombinedOutput()
 	require.NoError(t, err, "%s", out)
 
 	var hashes []string
@@ -240,7 +241,7 @@ func vp9PictureHashes(t *testing.T, file, size string) []string {
 	return hashes
 }
 
-// vp9TopLayerHashes is vp9PictureHashes of each picture's last frame, when
+// vp9TopLayerHashes is pictureHashes of each picture's last frame, when
 // every frame is shown. Each frame gets its own timestamp: ffmpeg keeps only
 // one of the frames that share one.
 func vp9TopLayerHashes(t *testing.T, pictures [][][]byte, size string) []string {
@@ -259,7 +260,7 @@ func vp9TopLayerHashes(t *testing.T, pictures [][][]byte, size string) []string 
 	file := filepath.Join(t.TempDir(), "layers.ivf")
 	require.NoError(t, os.WriteFile(file, ivf, 0o600))
 
-	hashes := vp9PictureHashes(t, file, size)
+	hashes := pictureHashes(t, file, size)
 	require.Len(t, hashes, len(frames))
 	var top []string
 	for _, p := range pictures {
@@ -329,7 +330,7 @@ func TestWebmRecorderVP9DecodesWithFFmpeg(t *testing.T) {
 			errs, decoded := ffmpegDecode(t, rec.GetFilePath())
 			assert.Empty(t, errs)
 			assert.Equal(t, len(blocks), decoded)
-			assert.Equal(t, vp9TopLayerHashes(t, written, tt.size), vp9PictureHashes(t, rec.GetFilePath(), tt.size))
+			assert.Equal(t, vp9TopLayerHashes(t, written, tt.size), pictureHashes(t, rec.GetFilePath(), tt.size))
 		})
 	}
 }

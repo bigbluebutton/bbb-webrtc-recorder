@@ -131,11 +131,12 @@ systemctl status redis
 | Audio | Opus | mediasoup, LiveKit | WebM or Matroska, as the session's video |
 | Video | VP8 | mediasoup, LiveKit | WebM (`.webm`); Matroska (`.mkv`) with an H.264 backup |
 | Video | VP9 | LiveKit | WebM (`.webm`); Matroska (`.mkv`) with an H.264 backup |
+| Video | AV1 | LiveKit | WebM (`.webm`); Matroska (`.mkv`) with an H.264 backup |
 | Video | H.264 | LiveKit | Matroska (`.mkv`) |
 
 The recorder picks the file format, and so the extension, when the session starts. A LiveKit session is Matroska
 when a requested publication lists H.264, as primary or backup, and WebM otherwise (see `startRecordingResponse`
-below). Matroska holds all three video codecs. A microphone published with RED, as BBB's client does, is recorded as
+below). Matroska holds all four video codecs. A microphone published with RED, as BBB's client does, is recorded as
 Opus: LiveKit sends the recorder the Opus inside it.
 
 An H.264 track is written as `V_MPEG4/ISO/AVC`. Its `CodecPrivate` comes from the first key frame's SPS and PPS,
@@ -147,9 +148,9 @@ A VP9 track is written as `V_VP9`, with no `CodecPrivate`. With scalable video c
 the same image at several sizes, its spatial layers. The recorder writes the picture as one block that shows only
 the largest layer it got.
 
-The recorder does not write H.264 video wider or taller than 8192 pixels, or VP9 video past 16384. Nor does it
-write VP8 video past 8192, unless `recorder.useCustomSampler` is off. It also refuses an H.264 or VP9 frame with
-more pixels than the codec's Level 6.2 allows, about 8192x4352.
+The recorder does not write H.264 video wider or taller than 8192 pixels, VP9 video past 16384, or AV1 video wider
+than 16384 or taller than 8704. Nor does it write VP8 video past 8192, unless `recorder.useCustomSampler` is off. It
+also refuses an H.264, VP9 or AV1 frame with more pixels than the codec's Level 6.2 allows, about 8192x4352.
 
 To record H.264 or VP9 cameras and screen shares on a BBB server that uses LiveKit:
 
@@ -302,7 +303,7 @@ the room does not have when the session starts, or whose publication lists no co
 then shorter than `trackIds`.
 
 A LiveKit start fails with the error `unsupported codec` when the primary codec of a requested track is one the
-recorder cannot write, such as AV1. If the publication lists no codec, the session starts. It then stops as
+recorder cannot write, such as H.265. If the publication lists no codec, the session starts. It then stops as
 `failed` if LiveKit sends that track in such a codec.
 
 The stats file's per-track `mimeType` names the codec the recorder writes. The metrics' `mime` label stays the

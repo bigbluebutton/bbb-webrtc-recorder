@@ -27,6 +27,7 @@ go build -o bbb-webrtc-recorder -gcflags=all="-N -l" ./cmd/bbb-webrtc-recorder
 # Unit tests with -race, plus the vendored media-sdk jitter copy, which is its own
 # module (go.mod `replace`) that ./... skips. CI runs the same, so a race fails the job.
 # Recorder tests that call requireFFmpeg need ffmpeg and ffprobe on PATH.
+# The AV1 decode test also needs ffmpeg's libdav1d decoder (oracle.AV1Decoder).
 # They skip without them unless FFMPEG_REQUIRED=1, which CI sets. CI runs these
 # and the e2e suite on Ubuntu 24.04. Its ffmpeg, 6.1.1, is the one BBB 4.0 and
 # 4.1 run, and the install step fails unless ffmpeg is 6.1.
@@ -89,6 +90,7 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 - **`internal/webrtc/recorder/codec.go`** - codec registry (`CodecFor`), one `Codec` per codec the recorder writes, with whether WebM may hold it; the track buffer reads its depacketizer and key-frame test. A codec with `newFrames` takes samples, through a frames function per recording that may keep state. `frames.go` is the writer they share: key-frame gating, PTS from RTP ticks, opening the file once. `container.go` writes the file header and picks the DocType
 - **`internal/webrtc/recorder/h264.go`**, **`h264_sps.go`** - H.264 access units from a sample (single NAL, STAP-A, FU-A), written as AVCC with SPS and PPS in band. Also the key-frame rule (an IDR with its own SPS and PPS, at least 16x16), the SPS size parser and the avcC CodecPrivate
 - **`internal/webrtc/recorder/vp9.go`**, **`vp9_header.go`**, **`vp9_superframe.go`** - VP9 pictures from a sample, the frame header parser, and the block for a picture. A picture of several spatial layers is written as one superframe that shows only its last shown frame. Where hiding the others could change how it decodes, the picture is refused
+- **`internal/webrtc/recorder/av1.go`**, **`av1_obu.go`**, **`av1_sequence.go`**, **`av1_header.go`** - AV1 temporal units as blocks, the OBUs of a unit from its packets, the sequence header checks and CodecPrivate, and the frame header reader. `av1Track` keeps the last sequence header, to check later units against, and forgets it at a lost unit
 - **`internal/webrtc/utils/mediaclock.go`** - per-track `MediaClock`: moves a LiveKit microphone's RTP timestamps forward by the media time its sender loses, by arrival times capped by the sender reports (`livekit.audioClockSync`), so the WebM keeps the wall clock. The read loop applies it before the jitter buffer; trace and RTP dump keep the sender's timestamps
 - **`internal/webrtc/livekit/trackbuffer.go`** - per-track jitter buffer around media-sdk's `jitter`: early keyframe request when a gap stays open, duplicate filtering, padding handling. A sample is marked `follows` when every packet between it and the previous sample arrived and was padding or empty. `capture.go` is the opt-in `livekit.traceCapture`
 - **`third_party/media-sdk/`** - vendored media-sdk `jitter` with local fixes (`go.mod` `replace`; changes listed in `third_party/README.md`)
@@ -107,7 +109,7 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 
 ### Supported Codecs
 
-Opus (audio); VP8 and, for LiveKit only, H.264 and VP9 (video). The IVF copy is VP8 only.
+Opus (audio); VP8 and, for LiveKit only, H.264, VP9 and AV1 (video). The IVF copy is VP8 only.
 
 The recorder adds the file extension, and ignores a trailing `.webm`/`.mkv` in `startRecording.fileName`. A LiveKit session is Matroska (`.mkv`) when a requested publication lists a registered codec whose `Codec.WebM` is false, primary or backup. A RED microphone counts as Opus. Other sessions, mediasoup ones included, are WebM (`.webm`).
 
