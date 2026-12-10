@@ -216,7 +216,7 @@ func TagAV1Frame(payload []byte, v uint32) bool {
 		}
 		at := h.Len
 		if h.HasSize {
-			_, n, err := readAV1Leb128(e[at:])
+			_, n, err := ReadAV1Leb128(e[at:])
 			if err != nil {
 				continue
 			}

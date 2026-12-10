@@ -9,9 +9,9 @@ import (
 
 // Placement compares when a video track's blocks play with when their
 // frames were read. Each block names its frame by the RTP timestamp
-// tagged into it with corpus.TagFrame, TagH264Frame or TagVP9Frame. Matching
-// by order instead pairs a block with the wrong read once a frame before it is
-// dropped.
+// tagged into it with corpus.TagFrame, TagH264Frame, TagVP9Frame or
+// TagAV1Frame. Matching by order instead pairs a block with the wrong read
+// once a frame before it is dropped.
 type Placement struct {
 	Frames  int // distinct frames read
 	Placed  int // blocks, each paired with a frame read
@@ -28,11 +28,11 @@ type Placement struct {
 	IdealStartUs float64
 }
 
-// VideoPlacement pairs the blocks of t, a VP8, H.264 or VP9 track, with the
-// frames read in tr by their tags. All the frames of a VP9 picture count as
-// one. It fails on a block with no tag, a tag no frame read has, or tags that
-// do not increase in file order. A delta block after a frame not written fails
-// too.
+// VideoPlacement pairs the blocks of t, a VP8, H.264, VP9 or AV1 track, with
+// the frames read in tr by their tags. All the frames of a VP9 picture count as
+// one, and so do those of an AV1 temporal unit. It fails on a block with no
+// tag, a tag no frame read has, or tags that do not increase in file order. A
+// delta block after a frame not written fails too.
 func VideoPlacement(t *Track, tr *corpus.Trace) (Placement, error) {
 	read, seqs := framesRead(tr)
 	frames := map[uint32]int{}

@@ -756,7 +756,7 @@ func TestReadAV1Leb128(t *testing.T) {
 		{"cut", "8080", 0, 0, "cut"},
 		{"empty", "", 0, 0, "cut"},
 	} {
-		v, n, err := readAV1Leb128(mustHex(t, c.b))
+		v, n, err := ReadAV1Leb128(mustHex(t, c.b))
 		if c.err != "" {
 			assert.ErrorContains(t, err, c.err, c.name)
 

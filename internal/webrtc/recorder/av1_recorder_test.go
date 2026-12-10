@@ -103,6 +103,9 @@ func TestWebmRecorderWritesAV1ToWebM(t *testing.T) {
 			{false, 66, av1TestBlock(hidden...)},
 			{false, 133, av1TestBlock(existing...)},
 		}, readVideoBlocks(t, rec.GetFilePath()))
+		summary, err := oracle.SummarizeWebM(rec.GetFilePath())
+		require.NoError(t, err)
+		require.NoError(t, summary.Track(oracle.CodecAV1).CheckAV1())
 		assert.Zero(t, req.count())
 		assert.Equal(t, []string{"video/av1"}, rec.Codecs())
 		assert.Empty(t, rec.GetStats().Video.DiscardedFrames)

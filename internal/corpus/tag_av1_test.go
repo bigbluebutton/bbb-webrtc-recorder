@@ -30,7 +30,7 @@ func av1TagSpans(t *testing.T, payload []byte) []int {
 		}
 		off := h.Len
 		if h.HasSize {
-			_, n, err := readAV1Leb128(e[off:])
+			_, n, err := ReadAV1Leb128(e[off:])
 			require.NoError(t, err)
 			off += n
 		}

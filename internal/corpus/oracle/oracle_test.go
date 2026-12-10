@@ -236,8 +236,13 @@ func TestSummarizeWebMAudioAndVideo(t *testing.T) {
 
 // writeRaw writes blocks as given, with no sorter dropping late ones, to
 // cover what the recorder cannot produce on demand.
-func writeRaw(t *testing.T, tracks []webm.TrackEntry, blocks func(ws []webm.BlockWriteCloser)) string {
-	file := filepath.Join(t.TempDir(), "raw.webm")
+func writeRaw(t testing.TB, tracks []webm.TrackEntry, blocks func(ws []webm.BlockWriteCloser)) string {
+	return writeRawIn(t, t.TempDir(), tracks, blocks)
+}
+
+// writeRawIn is writeRaw into dir, which a fuzz target keeps for every input.
+func writeRawIn(t testing.TB, dir string, tracks []webm.TrackEntry, blocks func(ws []webm.BlockWriteCloser)) string {
+	file := filepath.Join(dir, "raw.webm")
 	f, err := os.Create(file)
 	require.NoError(t, err)
 

@@ -65,8 +65,8 @@ const (
 
 var errAV1HeaderCut = errors.New("an AV1 header cut short")
 
-// readAV1Leb128 reads a leb128 value (AV1 4.10.5).
-func readAV1Leb128(b []byte) (v uint32, n int, err error) {
+// ReadAV1Leb128 reads a leb128 value of n bytes (AV1 4.10.5).
+func ReadAV1Leb128(b []byte) (v uint32, n int, err error) {
 	var x uint64
 	// The specification reads at most 8 bytes, and the eighth must end the
 	// value.
@@ -118,7 +118,7 @@ func ParseAV1Packet(payload []byte) (AV1Packet, error) {
 	for off := 1; off < len(payload) || (p.W != 0 && len(p.Elements) < p.W); {
 		var e []byte
 		if p.W == 0 || len(p.Elements) < p.W-1 {
-			n, k, err := readAV1Leb128(payload[off:])
+			n, k, err := ReadAV1Leb128(payload[off:])
 			if err != nil {
 				return p, fmt.Errorf("OBU element %d length: %w", len(p.Elements), err)
 			}
@@ -239,7 +239,7 @@ func readAV1OBU(b []byte, whole bool) (AV1OBU, int, error) {
 
 		return o, len(b), nil
 	}
-	size, k, err := readAV1Leb128(rest)
+	size, k, err := ReadAV1Leb128(rest)
 	if err != nil {
 		return o, 0, fmt.Errorf("obu_size: %w", err)
 	}

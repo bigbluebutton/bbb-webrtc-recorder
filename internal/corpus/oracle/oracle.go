@@ -17,6 +17,7 @@ const (
 	CodecOpus = "A_OPUS"
 	CodecH264 = "V_MPEG4/ISO/AVC"
 	CodecVP9  = "V_VP9"
+	CodecAV1  = "V_AV1"
 )
 
 // Summary holds one Track per codec id found in the file.
@@ -60,6 +61,14 @@ type Track struct {
 	// VP9Data holds each VP9 block's bytes, parallel to PTS, for
 	// CheckVP9Blocks. It stays nil for other codecs.
 	VP9Data [][]byte
+	// AV1Keyframes counts AV1 blocks that hold a key unit: a sequence header,
+	// then a shown key frame. It stays 0 for other codecs.
+	AV1Keyframes int
+	// AV1Errors is H264Errors for an AV1 track (see CheckAV1).
+	AV1Errors []string
+	// AV1Data holds each AV1 block's bytes, parallel to PTS, for
+	// CheckAV1Blocks. It stays nil for other codecs.
+	AV1Data [][]byte
 	// PTS is cluster timecode plus block timecode, in ms.
 	PTS []int64
 	// Tags holds each video block's corpus.TaggedFrame value, parallel to
@@ -67,7 +76,8 @@ type Track struct {
 	Tags  []uint32
 	TagOK []bool
 	// Keyframes holds whether each video block is a key frame, by the same
-	// tests as VP8Keyframes, H264Keyframes and VP9Keyframes, parallel to PTS.
+	// tests as VP8Keyframes, H264Keyframes, VP9Keyframes and AV1Keyframes,
+	// parallel to PTS.
 	Keyframes []bool
 	// DuplicatePTS lists every block whose PTS an earlier block of the track
 	// already used: three blocks at the same PTS add two entries.
@@ -192,6 +202,7 @@ func SummarizeWebM(path string) (*Summary, error) {
 	s := &Summary{DocType: docType, Tracks: make(map[string]*Track)}
 	byNumber := make(map[uint64]*Track)
 	configs := make(map[uint64]*h264Config)
+	av1Configs := make(map[uint64]*av1Config)
 	for _, e := range entries {
 		if _, ok := s.Tracks[e.CodecID]; ok {
 			return nil, fmt.Errorf("parse %s: more than one %s track", path, e.CodecID)
@@ -212,6 +223,13 @@ func SummarizeWebM(path string) (*Summary, error) {
 				t.H264Errors = append(t.H264Errors, "CodecPrivate: "+err.Error())
 			}
 			configs[e.TrackNumber] = c
+		}
+		if t.Codec == CodecAV1 {
+			c, err := checkAV1Private(e.CodecPrivate)
+			if err != nil {
+				t.AV1Errors = append(t.AV1Errors, "CodecPrivate: "+err.Error())
+			}
+			av1Configs[e.TrackNumber] = &c
 		}
 	}
 
@@ -257,6 +275,16 @@ func SummarizeWebM(path string) (*Summary, error) {
 			t.TagOK = append(t.TagOK, ok)
 			t.Keyframes = append(t.Keyframes, b.key())
 			t.VP9Data = append(t.VP9Data, fr.Data)
+		case CodecAV1:
+			c := av1Configs[fr.Track]
+			b, err := parseAV1Block(fr.Data, c.seq)
+			t.checkAV1Block(t.Blocks-1, fr, b, err, c)
+
+			tag, ok := b.frameTag()
+			t.Tags = append(t.Tags, tag)
+			t.TagOK = append(t.TagOK, ok)
+			t.Keyframes = append(t.Keyframes, b.key())
+			t.AV1Data = append(t.AV1Data, fr.Data)
 		}
 		t.PTS = append(t.PTS, fr.PTS)
 	}
