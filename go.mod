@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/AlekSi/pointer v1.2.0
+	github.com/Eyevinn/mp4ff v0.64.0
 	github.com/at-wat/ebml-go v0.18.0
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/coreos/go-systemd v0.0.0-20191104093116-d3cd4ed1dbcf
