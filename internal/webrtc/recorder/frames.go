@@ -61,6 +61,12 @@ var (
 	errUnsupportedFrame = errors.New("unsupported frame")
 )
 
+// errFrameTooLarge is a frame whose payload passes maxVideoFrameSize. A
+// frames function can return it before it joins the frame's packets, so that
+// the recorder never holds such a frame whole. It counts as too large, like a
+// frame the writer drops over maxFrameSize.
+var errFrameTooLarge = errors.New("too large")
+
 // errCutFrame is a frame or a VP9 picture that lacks a part, with no packet
 // lost. It is routine: LiveKit cuts frames this way at a simulcast layer
 // switch, and when it pauses a downtrack.
@@ -103,6 +109,8 @@ func discardReason(err error) string {
 	switch {
 	case routineFrameError(err):
 		return types.DiscardRoutine
+	case errors.Is(err, errFrameTooLarge):
+		return types.DiscardTooLarge
 	case refusedKeyFrame(err) != nil:
 		return types.DiscardInvalid
 	default:
@@ -273,6 +281,9 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 		logger := log.WithField("session", r.ctx.Value("session")).
 			WithField("seq", fmt.Sprintf("%d-%d", first, last))
 		switch refused := refusedKeyFrame(err); {
+		case errors.Is(err, errFrameTooLarge):
+			logger.Logf(r.logLevel("too large"), "Discarding %s frame: %v: the limit is %d",
+				r.videoCodec.MimeType, err, maxVideoFrameSize)
 		case refused != nil:
 			logger.Logf(r.logLevel(refused), "Discarding invalid %s frame: %v", r.videoCodec.MimeType, err)
 		case routineFrameError(err):

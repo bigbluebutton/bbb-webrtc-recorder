@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,8 +21,8 @@ import (
 )
 
 // frameTestCodec is a test codec with frames of its own, one per RTP
-// timestamp. A payload starting with 'K' makes a key frame, and one with
-// 'X' is malformed.
+// timestamp. A payload starting with 'K' makes a key frame, one with 'X' is
+// malformed, and one with 'L' is refused over the size limit.
 var frameTestCodec = &Codec{
 	MimeType:        "video/x-test",
 	Video:           true,
@@ -45,6 +46,13 @@ func frameTestFrames(packets []*rtp.Packet) ([]videoFrame, error) {
 	for _, p := range packets {
 		if p.Payload[0] == 'X' {
 			frames, err = append(frames, videoFrame{lost: true, err: errMalformedTestFrame}), errMalformedTestFrame
+
+			continue
+		}
+
+		if p.Payload[0] == 'L' {
+			tooLarge := fmt.Errorf("test payload %w", errFrameTooLarge)
+			frames, err = append(frames, videoFrame{lost: true, err: tooLarge}), tooLarge
 
 			continue
 		}
@@ -414,6 +422,35 @@ func TestFrameWriterDropsAFrameOverMaxFrameSize(t *testing.T) {
 	})
 }
 
+// A frames function can refuse a frame over the size limit. The writer
+// counts it as too large and warns once, as for a frame it drops for size.
+func TestFrameWriterCountsAFrameRefusedOverTheSizeLimitAsTooLarge(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec, req := newFrameRecorder(t)
+		big := "K" + strings.Repeat("0", rec.maxFrameSize)
+
+		rec.PushVideoSample(frameSample(false, 1, 0, "K0"))
+		logged := warnings(func() {
+			rec.PushVideoSample(frameSample(true, 2, 3000, "L1"))
+			// D2 may reference the frame refused.
+			rec.PushVideoSample(frameSample(true, 3, 6000, "D2"))
+			rec.PushVideoSample(frameSample(true, 4, 9000, "L3"))
+			rec.PushVideoSample(frameSample(true, 5, 12000, big))
+		})
+		rec.PushVideoSample(frameSample(true, 6, 15000, "K5"))
+		rec.Close()
+
+		var pts []int64
+		for _, b := range readVideoBlocks(t, rec.GetFilePath()) {
+			pts = append(pts, b.pts)
+		}
+		assert.Equal(t, []int64{0, 166}, pts)
+		assert.Equal(t, 1, req.count())
+		assert.Equal(t, map[string]int{"too_large": 3}, rec.GetStats().Video.DiscardedFrames)
+		assert.Equal(t, []string{"Discarding video/x-test frame: test payload too large: the limit is 10485760"}, logged)
+	})
+}
+
 func TestFrameWriterWarnsOnceOfEachKindOfBadFrame(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rec, _ := newFrameRecorder(t)
@@ -421,12 +458,13 @@ func TestFrameWriterWarnsOnceOfEachKindOfBadFrame(t *testing.T) {
 
 		logged := warnings(func() {
 			for i := range uint32(2) {
-				seq, ts := uint16(2+5*i), 9000*(i+1)
+				seq, ts := uint16(2+6*i), 9000*(i+1)
 				rec.PushVideoSample(frameSample(true, seq, ts, "K"))
 				rec.PushVideoSample(frameSample(true, seq+1, ts+1, "K"))
 				rec.PushVideoSample(frameSample(true, seq+2, ts-3000, "D"))
 				rec.PushVideoSample(frameSample(true, seq+3, ts, "X"))
-				rec.PushVideoSample(frameSample(true, seq+4, ts-2000, "K"))
+				rec.PushVideoSample(frameSample(true, seq+4, ts, "L"))
+				rec.PushVideoSample(frameSample(true, seq+5, ts-2000, "K"))
 			}
 		})
 		rec.Close()
@@ -435,6 +473,7 @@ func TestFrameWriterWarnsOnceOfEachKindOfBadFrame(t *testing.T) {
 			"Duplicate frame detected: pts=100, ts=9001",
 			"Skipping video frame whose timestamp goes back",
 			"Discarding malformed video/x-test frame: malformed test frame",
+			"Discarding video/x-test frame: test payload too large: the limit is 10485760",
 			"Video timestamps restart at a key frame",
 		}, logged)
 	})
