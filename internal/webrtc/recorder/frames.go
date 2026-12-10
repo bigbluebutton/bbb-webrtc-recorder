@@ -185,7 +185,10 @@ func (r *WebmRecorder) SetVideoCodec(c *Codec) error {
 		return fmt.Errorf("a WebM file cannot hold %s", c.MimeType)
 	}
 
-	r.videoCodec = c
+	r.videoCodec, r.videoFrames = c, nil
+	if c.TakesSamples() {
+		r.videoFrames = c.newFrames()
+	}
 
 	return nil
 }
@@ -216,7 +219,7 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	// The codec is read and used under one lock: SetVideoCodec can change it
 	// until the file opens.
 	r.m.Lock()
-	if r.videoCodec.frames == nil {
+	if r.videoFrames == nil {
 		r.m.Unlock()
 
 		// The jitter buffer leaves padding out of a sample. So only padding
@@ -250,9 +253,10 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	ssrc := packets[0].SSRC
 	if !s.Follows {
 		r.hasKeyFrame = false
+		r.videoFrames = r.videoCodec.newFrames()
 	}
 
-	frames, err := r.videoCodec.frames(packets)
+	frames, err := r.videoFrames(packets)
 	lost := false
 	for _, f := range frames {
 		if f.lost {

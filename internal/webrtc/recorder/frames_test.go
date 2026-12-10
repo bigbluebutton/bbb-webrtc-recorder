@@ -29,7 +29,7 @@ var frameTestCodec = &Codec{
 	MatroskaID:      "V_TEST",
 	NewDepacketizer: func() rtp.Depacketizer { return &codecs.VP8Packet{} },
 	KeyFrameStart:   func(p *rtp.Packet) bool { return len(p.Payload) > 0 && p.Payload[0] == 'K' },
-	frames:          frameTestFrames,
+	newFrames:       stateless(frameTestFrames),
 }
 
 const (
@@ -528,6 +528,88 @@ func TestPushVideoSampleWhileTheCodecChanges(t *testing.T) {
 		}
 	})
 	wg.Wait()
+}
+
+// headerTestCodec is frameTestCodec with state: a key frame needs an 'H'
+// payload before it, read by the same frames function. 'H' makes no frame.
+var headerTestCodec = &Codec{
+	MimeType:        "video/x-test-header",
+	Video:           true,
+	ClockRate:       90000,
+	MatroskaID:      "V_TEST",
+	NewDepacketizer: func() rtp.Depacketizer { return &codecs.VP8Packet{} },
+	KeyFrameStart:   func(p *rtp.Packet) bool { return len(p.Payload) > 0 && p.Payload[0] == 'K' },
+	newFrames: func() framesFunc {
+		var header bool
+
+		return func(packets []*rtp.Packet) ([]videoFrame, error) {
+			var kept []*rtp.Packet
+			for _, p := range packets {
+				switch {
+				case p.Payload[0] == 'H':
+					header = true
+				case p.Payload[0] == 'K' && !header:
+					return []videoFrame{{lost: true, err: errMalformedTestFrame}}, errMalformedTestFrame
+				default:
+					kept = append(kept, p)
+				}
+			}
+
+			return frameTestFrames(kept)
+		}
+	},
+}
+
+func TestFrameWriterStartsANewFramesFunctionWhereDecodingRestarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec, _ := newFrameRecorder(t)
+		require.NoError(t, rec.SetVideoCodec(headerTestCodec))
+
+		// A codec change before the file opens: the header read before it
+		// is gone.
+		rec.PushVideoSample(frameSample(false, 1, 0, "H"))
+		require.NoError(t, rec.SetVideoCodec(CodecVP8))
+		require.NoError(t, rec.SetVideoCodec(headerTestCodec))
+		rec.PushVideoSample(frameSample(true, 2, 3000, "K1"))
+		assert.NoFileExists(t, rec.GetFilePath())
+
+		// Samples that follow share the header.
+		rec.PushVideoSample(frameSample(true, 3, 6000, "H"))
+		rec.PushVideoSample(frameSample(true, 4, 9000, "K3"))
+		rec.PushVideoSample(frameSample(true, 5, 12000, "D4"))
+		// Packet 6 was lost: the header may have changed in it.
+		rec.PushVideoSample(frameSample(false, 7, 18000, "K6"))
+		rec.PushVideoSample(frameSample(true, 8, 21000, "H"))
+		rec.PushVideoSample(frameSample(true, 9, 24000, "K8"))
+		rec.Close()
+
+		assert.Equal(t, []writtenBlock{
+			{true, 0, "K3"}, {false, 33, "D4"}, {true, 166, "K8"},
+		}, readVideoBlocks(t, rec.GetFilePath()))
+		assert.Equal(t, map[string]int{"malformed": 2}, rec.GetStats().Video.DiscardedFrames)
+	})
+}
+
+func TestFrameWriterKeepsAFramesFunctionPerRecording(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, _ := newFrameRecorder(t)
+		require.NoError(t, a.SetVideoCodec(headerTestCodec))
+		b, _ := newFrameRecorder(t)
+		require.NoError(t, b.SetVideoCodec(headerTestCodec))
+
+		a.PushVideoSample(frameSample(false, 1, 0, "H"))
+		b.PushVideoSample(frameSample(false, 1, 0, "K0"))
+		b.PushVideoSample(frameSample(true, 2, 3000, "H"))
+		a.PushVideoSample(frameSample(true, 2, 3000, "K1"))
+		b.PushVideoSample(frameSample(true, 3, 6000, "K2"))
+		a.Close()
+		b.Close()
+
+		assert.Equal(t, []writtenBlock{{true, 0, "K1"}}, readVideoBlocks(t, a.GetFilePath()))
+		assert.Equal(t, []writtenBlock{{true, 0, "K2"}}, readVideoBlocks(t, b.GetFilePath()))
+		assert.Empty(t, a.GetStats().Video.DiscardedFrames)
+		assert.Equal(t, map[string]int{"malformed": 1}, b.GetStats().Video.DiscardedFrames)
+	})
 }
 
 func TestPushVideoSampleOfAPerPacketCodecPushesItsPackets(t *testing.T) {
