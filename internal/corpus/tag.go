@@ -188,6 +188,52 @@ func TagVP9Frame(payload []byte, v uint32) bool {
 	return true
 }
 
+// AV1TagSkip is how far into a frame or frame header OBU's payload
+// TagAV1Frame writes. It is past the longest frame header the recorder
+// reads in Chrome, libaom, SVT-AV1 and rav1e frames. AV1 allows longer
+// ones, where the tag would cover bits the recorder reads.
+const AV1TagSkip = 32
+
+// TagAV1Frame is TagFrame for an AV1 packet: each frame and frame header
+// OBU that starts in it takes the tag, AV1TagSkip bytes into its payload.
+// The recorder copies an OBU's payload into the block as it is, though it
+// may rewrite obu_size. An OBU too short for the tag in this packet is left
+// as it is, and so is a payload that does not parse.
+func TagAV1Frame(payload []byte, v uint32) bool {
+	p, err := ParseAV1Packet(payload)
+	if err != nil {
+		return false
+	}
+
+	tagged := false
+	for k, e := range p.Elements {
+		if k == 0 && p.Z {
+			continue // the rest of an OBU that started in an earlier packet
+		}
+		h, err := ParseAV1OBUHeader(e)
+		if err != nil || (h.Type != AV1OBUFrame && h.Type != AV1OBUFrameHeader) {
+			continue
+		}
+		at := h.Len
+		if h.HasSize {
+			_, n, err := readAV1Leb128(e[at:])
+			if err != nil {
+				continue
+			}
+			at += n
+		}
+		at += AV1TagSkip
+		if len(e) < at+len(frameTag)+4 {
+			continue
+		}
+		copy(e[at:], frameTag)
+		binary.BigEndian.PutUint32(e[at+len(frameTag):], v)
+		tagged = true
+	}
+
+	return tagged
+}
+
 // TaggedFrame returns the value TagFrame wrote into a recorded frame's
 // data, false if it has none.
 func TaggedFrame(data []byte) (uint32, bool) {

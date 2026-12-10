@@ -117,3 +117,16 @@ func TestPauseVP9(t *testing.T) {
 	assert.Equal(t, uint32(3*3600), out[2].TS, "the timestamp keeps the sender's clock")
 	assert.Equal(t, uint16(103), vp9Packet(t, out[2]).PictureID, "so does the picture ID")
 }
+
+func TestPauseAV1(t *testing.T) {
+	tr, err := GenerateAV1(AV1Options{FPS: 25, Frames: 6, KeyInterval: 3, KeyPackets: 2, DeltaPackets: 1, StartSeq: 65530})
+	require.NoError(t, err)
+
+	// Units 1 and 2 are not sent; key unit 3 follows unit 0.
+	out, err := Apply(tr.Records, PauseAV1(40000, 120000))
+	require.NoError(t, err)
+	require.NoError(t, validateRecords(out))
+	assert.Equal(t, []uint16{65530, 65531, 65532, 65533, 65534, 65535}, seqs(out))
+	assert.Equal(t, uint32(3*3600), out[2].TS, "the timestamp keeps the sender's clock")
+	assert.True(t, lkcodec.IsAV1KeyFrame(out[2].Packet().Payload))
+}
