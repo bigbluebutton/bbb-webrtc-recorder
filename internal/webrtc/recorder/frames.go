@@ -67,9 +67,9 @@ var (
 // frame the writer drops over maxFrameSize.
 var errFrameTooLarge = errors.New("too large")
 
-// errCutFrame is a frame or a VP9 picture that lacks a part, with no packet
-// lost. It is routine: LiveKit cuts frames this way at a simulcast layer
-// switch, and when it pauses a downtrack.
+// errCutFrame is a frame, VP9 picture or AV1 temporal unit that lacks a part.
+// It is routine: LiveKit cuts frames at a simulcast layer switch, and when it
+// pauses a downtrack. A lost packet can also leave only the end of a frame.
 var errCutFrame = errors.New("cut short")
 
 // errSequenceGap is a hole in a sample's sequence numbers. It is routine:

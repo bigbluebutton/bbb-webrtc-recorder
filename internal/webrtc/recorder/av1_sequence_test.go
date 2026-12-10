@@ -406,6 +406,9 @@ func av1TestCheckKind(t *testing.T, kind, err error) {
 	case errAV1TestMalformed:
 		require.Error(t, err)
 		assert.Equal(t, types.DiscardMalformed, discardReason(err), "%v", err)
+	case errCutFrame:
+		require.ErrorIs(t, err, kind)
+		assert.Equal(t, types.DiscardRoutine, discardReason(err), "%v", err)
 	default:
 		require.ErrorIs(t, err, kind)
 		assert.Equal(t, kind, refusedKeyFrame(err), "%v", err)
