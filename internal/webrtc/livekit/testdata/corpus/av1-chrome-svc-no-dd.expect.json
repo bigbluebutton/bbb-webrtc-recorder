@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "Without the dependency descriptor, LiveKit forwards every spatial layer. Each unit shows three frames, one per layer, and is one block. RED when a unit may show only one frame: every unit is refused, and nothing is written.",
+  "traces": [
+    "av1-chrome-svc-no-dd.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 6,
+    "max": 6
+  },
+  "packetsWritten": {
+    "min": 46,
+    "max": 46
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [1280, 720]
+  }
+}

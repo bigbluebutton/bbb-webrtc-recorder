@@ -110,6 +110,72 @@
     "packetsLost": 0,
     "packetsDropped": 0
   },
+  "av1-chrome-key-pair": {
+    "file": "3fd3bc2225d1f26b88ccc6b1195813fc39acac0b0ca886e6afd1ebf6b6e9f7c7",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 9,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-chrome-paced-key": {
+    "file": "0897c6feb2ba4867a0e9c3dcb552ed09e6fbffddb70cddd740ad35a214fad65b",
+    "bufferRequestsUs": [
+      37525577
+    ],
+    "writerRequestsUs": [],
+    "packets": 178,
+    "packetsLost": 0,
+    "packetsDropped": 81
+  },
+  "av1-chrome-screen-cut": {
+    "file": "ea9d37c146c1cce122b171e7cde06665936f0ede5305214235fccc64b08a3566",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 119,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-chrome-screen-resize": {
+    "file": "ad03bdeb074539b7529ed880259f908e6652c9a2563487c28cd7265908632642",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 49,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-chrome-screen-start": {
+    "file": "9780df4b1de6aa4637f96bf11d91c90127142ab932c77704b4c51ec2599fec1e",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 40,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-chrome-svc-no-dd": {
+    "file": "d42ac4a652c427c22bd96f297771353968189d4a9b32033d7def4980eb83540e",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 46,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-chrome-svc-step-down": {
+    "file": "444fbc28ddf7122a3f1ef522b54bc4025614f1ea456f2a09182cd9fb3c5dd53d",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 57,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-chrome-switch-cut": {
+    "file": "ee9d81ccc2fd7a2b084f2f2a46256458fb92c34ea1ab9ad7022ebafe132e311d",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 16,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
   "av1-hidden-frames": {
     "file": "0552acbd71582c87d5f491b57069c18bd3090d4b8c0ca5f7ddc62ca1976af565",
     "bufferRequestsUs": [],

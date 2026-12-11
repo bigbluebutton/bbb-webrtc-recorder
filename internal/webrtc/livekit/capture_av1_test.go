@@ -3,6 +3,7 @@ package livekit
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -472,4 +473,53 @@ func FuzzAV1HeaderPrefix(f *testing.F) {
 		}
 		assert.Equal(t, recordAV1(t, key, pay), recordAV1(t, key, filled))
 	})
+}
+
+// The seeds captured from Chrome hold no more than a capture in header mode
+// keeps, which is little or no media. Their frame headers are whole up to
+// allow_intrabc, as far as corpus.ParseAV1FrameHeader reads. The recorder
+// reads less, so replay tags and fills only what it does not read.
+func TestCapturedAV1SeedsHoldHeadersOnly(t *testing.T) {
+	paths, err := filepath.Glob(filepath.Join(corpusDir, "av1-*.ndjson.gz"))
+	require.NoError(t, err)
+
+	captured := 0
+	for _, path := range paths {
+		tr, err := corpus.ReadFile(path)
+		require.NoError(t, err)
+		if tr.Header.Provenance != corpus.ProvenanceCapture {
+			continue
+		}
+		captured++
+
+		var seq corpus.AV1SequenceHeader
+		for _, r := range recordsOf(tr, corpus.RecordRTP) {
+			at := fmt.Sprintf("%s, packet %d", filepath.Base(path), r.Seq)
+			payload := r.Packet().Payload
+			require.Equal(t, av1HeaderPrefix(payload), r.Pay, at)
+			if r.Pad {
+				continue
+			}
+
+			packet, err := corpus.ParseAV1Packet(payload)
+			require.NoError(t, err, at)
+			for i, e := range packet.Elements {
+				if i == 0 && packet.Z {
+					continue
+				}
+				o, err := corpus.ParseAV1OBU(e)
+				require.NoError(t, err, at)
+				switch o.Type {
+				case corpus.AV1OBUSequenceHeader:
+					seq, err = corpus.ParseAV1SequenceHeader(o.Payload)
+					require.NoError(t, err, at)
+				case corpus.AV1OBUFrame, corpus.AV1OBUFrameHeader:
+					h, err := corpus.ParseAV1FrameHeader(o.Payload, seq, o.TemporalID, o.SpatialID)
+					require.NoError(t, err, at)
+					assert.LessOrEqual(t, h.Bits, 8*corpus.AV1TagSkip, at)
+				}
+			}
+		}
+	}
+	assert.NotZero(t, captured)
 }

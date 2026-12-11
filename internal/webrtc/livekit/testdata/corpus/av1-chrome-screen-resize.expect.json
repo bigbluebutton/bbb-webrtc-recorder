@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "The picture of a screen share grows from 1280x720 to 2560x1440. The key unit at the new size has a new sequence header, which also changes the level and the superblock size. Both key units are written, and nothing is asked. The track keeps the 1280x720 and the CodecPrivate of the first one; the new sequence header stays in band. RED when the recorder refuses a sequence header unlike the last one: the larger key unit is lost, the writer asks, and 1 unit is written.",
+  "traces": [
+    "av1-chrome-screen-resize.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 6,
+    "max": 6
+  },
+  "packetsWritten": {
+    "min": 49,
+    "max": 49
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [1280, 720]
+  }
+}

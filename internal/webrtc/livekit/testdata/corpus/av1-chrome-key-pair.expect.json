@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "A simulcast layer switch right after a key unit: the 640x480 layer's key unit, with its own sequence header, starts 2 ticks after the 448x336 layer's. Both are written. RED when the writer skips a unit at the PTS of the one before it: 4 units are written.",
+  "traces": [
+    "av1-chrome-key-pair.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 5,
+    "max": 5
+  },
+  "packetsWritten": {
+    "min": 9,
+    "max": 9
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {},
+  "webm": {
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [448, 336]
+  },
+  "residuals": [
+    "noDupPTS: ideal true, not checked: two ticks are under the file's 1 ms timestamps, so the two key units are written at PTS 0"
+  ]
+}
