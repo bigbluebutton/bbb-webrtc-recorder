@@ -39,6 +39,7 @@ const (
 	MimeTypeOpus MimeType = "audio/opus"
 	MimeTypeH264 MimeType = "video/h264"
 	MimeTypeVP9  MimeType = "video/vp9"
+	MimeTypeAV1  MimeType = "video/av1"
 
 	mimeTypeRED = "audio/red"
 )

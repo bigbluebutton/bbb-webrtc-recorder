@@ -380,6 +380,8 @@ func traceInfo(t *testing.T, i int, tr *corpus.Trace) (trackInfo, uint32) {
 		info.kind, info.mime, info.source, info.pubMime = TrackKindVideo, MimeTypeH264, "camera", "video/H264"
 	case corpus.CodecVP9:
 		info.kind, info.mime, info.source, info.pubMime = TrackKindVideo, MimeTypeVP9, "camera", "video/VP9"
+	case corpus.CodecAV1:
+		info.kind, info.mime, info.source, info.pubMime = TrackKindVideo, MimeTypeAV1, "camera", "video/AV1"
 	default:
 		require.Failf(t, "unsupported codec", "%q", tr.Header.Codec)
 	}
