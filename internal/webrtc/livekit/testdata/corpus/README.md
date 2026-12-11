@@ -145,10 +145,20 @@ The class groups the seeds that guard one defect, or a few related ones, named i
 | `av1-c24-resume-4s` | 24 | synthetic | `c24-resume-4s` for AV1 (`PauseAV1`) | Same defect |
 | `av1-c24-start-stall-2500ms` | 24 | synthetic | `c24-start-stall-2500ms` for AV1 | Same defect |
 | `av1-wrap-seq-ts` | wrap | synthetic | `wrap-seq-ts-pic` for AV1 | Same defects, except the picture ID wrap: AV1 over RTP has no picture ID |
+| `av1-layer-switch` | av1 | synthetic | LiveKit's simulcast switch (`Switch`) | A cut key unit ahead of the next layer's key unit in one sample: the recorder goes on past the cut unit, and reads the next one with its own sequence header |
+| `av1-new-sequence-header` | av1 | synthetic | generators, three spatial layers | A larger picture size from a key unit on, with nothing lost: the frames are read with the new sequence header, and the track keeps the first size and CodecPrivate |
+| `av1-lost-sequence-header` | av1 | synthetic | `av1-new-sequence-header` without its key unit 30 | An inter frame that states its size after a loss: the recorder does not read it with the sequence header from before the loss |
+| `av1-svc-missing-top` | av1 | synthetic | generators, two spatial layers, the lower one sent | BBB's medium camera: the units lack the top layer that the sequence header names, and the track still has its size |
+| `av1-lost-key-start` | av1 | synthetic | generators, three spatial layers | A key unit that loses its sequence header and its base layer: the other two layers are no key unit |
+| `av1-lost-fragment-end` | av1 | synthetic | `h264-lost-fua-end` for AV1 | A key unit that loses its last fragment: its start does not end the requests, the next key unit does |
+| `av1-c15-start-small-key` | 15 | synthetic | `c15-start-blank-key` for AV1 | A first key unit of 8x8, which the 16 px rule refuses: the file stays 640x360 |
+| `av1-hidden-frames` | av1 | synthetic | generators, libaom's alternate reference frames | Units with a hidden frame, and units that only show it again: one block each |
+| `av1-tile-groups` | av1 | synthetic | generators, 60 tile groups per frame | Units of many OBUs: one block with all of them |
+| `av1-w0-obu-size` | av1 | synthetic | generators, W = 0 and `obu_size` everywhere | OBU elements that all have a length, and OBUs that keep `obu_size`. The track buffer does not recognize such a key unit, so after a gap it keeps asking for key frames past it: a residual |
 
 ## Expect v1
 
-`TestCorpusReplay` (`corpus_replay_test.go`) replays every expect file, and fails if a trace is not listed by exactly one. Unknown fields fail the load. Every check is optional: `bufferRequests`, `bufferRequestsMs`, `writerRequests`, `firstRequestMinMs`, `firstRequestMaxMs`, `written`, `packetsWritten`, `packetsLostMax`, `packetsLostMin`, `webm` and `mediaStartUs`. The required fields are:
+`TestCorpusReplay` (`corpus_replay_test.go`) replays every expect file, and fails if a trace is not listed by exactly one. Unknown fields fail the load. Every check is optional: `bufferRequests`, `bufferRequestsMs`, `writerRequests`, `firstRequestMinMs`, `firstRequestMaxMs`, `written`, `packetsWritten`, `packetsLostMax`, `packetsLostMin`, `discardedFrames`, `webm` and `mediaStartUs`. The required fields are:
 
 - `v`: 1;
 - `class`;
@@ -164,6 +174,7 @@ The class groups the seeds that guard one defect, or a few related ones, named i
 - **`written`** counts the video plus audio frames the writer wrote.
 - **`packetsWritten`** counts the packets the track buffers released to the writer. Where set, it is pinned exactly.
 - **`packetsLostMax`** bounds the jitter buffers' `PacketsLost`, summed over the tracks. **`packetsLostMin`** bounds it from below, for a seed that needs a loss counted.
+- **`discardedFrames`** pins the video frames the recorder discards, by reason, as its stats count them. An empty object asks for none. A delta frame dropped while the writer waits for a key frame is not one of them.
 - **`webm`** checks the file read back with `oracle.SummarizeWebM`. Key frames are counted by the VP8 payload bit, by an H.264 IDR slice, or by a VP9 or AV1 block's first frame. A missing file fails every `webm` check: nothing written leaves none.
 - **`audioClockSync`**, optional, replays with `livekit.audioClockSync` on. A seed without it replays with the setting off, whatever the recorder's default.
 - **`webm.maxAudioLagMs`** and **`webm.maxFinalAudioLagMs`** bound, by magnitude, how far each Opus frame plays from where it was read, and the last frame (`oracle.TimelineLag`). A frame read late in a burst after a stall is placed by the frames after it. They need exactly one Opus trace and one block per frame read.
@@ -188,6 +199,7 @@ The class groups the seeds that guard one defect, or a few related ones, named i
   - Replay tags each frame and frame header OBU, and its copies, 32 bytes into its payload (`corpus.TagAV1Frame`). An OBU too short for the tag stays as it is, such as the `show_existing_frame` header of a real encoder. A block with no tag fails the placement.
   - Its blocks are placed, and its timeline errors bounded, as a VP8 seed's. All the frames of a unit count as one.
   - Each block must hold the OBUs of its unit as read, filled and tagged, less those the recorder drops, such as temporal delimiters and padding (`oracle.CheckAV1Blocks`). A block fails too when its unit was not read whole: a sequence number missing, an OBU without its start or end, or no marker.
+  - A marker inside a unit breaks these checks: the writer writes a block for each part. `TestReplayAV1UnitSplitByAMarker` covers it without a seed.
 - **Every single-track seed:** the media span must last the file's media and its last frame within 2 ms, and start within 1 ms of its ideal start (`mediaspan_replay_test.go`). The last frame lasts the PTS step before it, at most 1 s for video and 120 ms for Opus, as the recorder caps it. For video the ideal start is the latest start that plays no written frame after its read: the least delayed frame's read, less its PTS since the first block. For Opus it is the first frame's read, less the lag oracle's backlog.
 - **`mediaStartUs`**, in µs on the trace's `atUs` timeline, replaces either for a seed whose start is not there, or whose oracle cannot place it.
 - **`residuals`** is a list of notes, one per check pinned away from its ideal value: what the ideal is, and why the pin differs.

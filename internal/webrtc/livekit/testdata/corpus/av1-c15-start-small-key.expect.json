@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "class": "15",
+  "intent": "AV1 twin of c15-start-blank-key: key unit 0's sequence header states 8x8, under the 16 px rule. The recorder refuses unit 0 as invalid, and the writer asks for a key frame once, as the unit completes at 3 ms. It drops units 1-19, and key unit 20 is the first written. The file stays 640x360. RED when the 16 px rule is disabled: unit 0 is written, 120 units with no request, and the file is 8x8.",
+  "traces": [
+    "av1-c15-start-small-key.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 1,
+    "max": 1
+  },
+  "firstRequestMinMs": 3,
+  "firstRequestMaxMs": 3,
+  "written": {
+    "min": 100,
+    "max": 100
+  },
+  "packetsWritten": {
+    "min": 390,
+    "max": 390
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {
+    "invalid": 1
+  },
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 5,
+    "videoDropped": {
+      "min": 20,
+      "max": 20
+    },
+    "videoSize": [640, 360]
+  }
+}

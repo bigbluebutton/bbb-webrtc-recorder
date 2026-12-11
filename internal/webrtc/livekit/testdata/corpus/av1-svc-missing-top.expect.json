@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "BBB's medium camera: the sequence header names two spatial layers, 320x180 and 640x360, and the publisher sends the lower one only. Its frames state 320x180 in key units, and take the size of a reference in the others. Every unit is written, and the file has the sequence header's 640x360. 0 requests. RED when the recorder refuses a unit without operating point 0's top layer: nothing is written. RED when the track takes the size of the key unit's frame: the file is 320x180.",
+  "traces": [
+    "av1-svc-missing-top.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 90,
+    "max": 90
+  },
+  "packetsWritten": {
+    "min": 182,
+    "max": 182
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [640, 360]
+  }
+}

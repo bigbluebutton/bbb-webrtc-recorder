@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "A camera in three spatial layers goes from 320x180 to 1280x720 at key unit 30, with a new sequence header and nothing lost. Every unit is written, and the track keeps its first key unit's 320x180 and CodecPrivate. The lower layers state their sizes in fields whose length the sequence header gives. RED when the recorder keeps the first sequence header: it misreads the size in key unit 30 and refuses the unit as malformed. The writer asks for a key frame, and 60 units are written.",
+  "traces": [
+    "av1-new-sequence-header.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 90,
+    "max": 90
+  },
+  "packetsWritten": {
+    "min": 270,
+    "max": 270
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 3,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [320, 180]
+  }
+}

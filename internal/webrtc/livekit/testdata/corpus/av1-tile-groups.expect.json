@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "Each frame is a frame header OBU and 60 tile group OBUs, one per 64x64 superblock, the most tiles a 640x360 frame can have. W cannot count the OBUs of a unit's first packet, so it is 0 there. Each unit is one block with every OBU, 0 requests, every unit written. RED with the limit on a unit's OBUs at 32: every unit is refused, and nothing is written.",
+  "traces": [
+    "av1-tile-groups.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 60,
+    "max": 60
+  },
+  "packetsWritten": {
+    "min": 122,
+    "max": 122
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [640, 360]
+  }
+}

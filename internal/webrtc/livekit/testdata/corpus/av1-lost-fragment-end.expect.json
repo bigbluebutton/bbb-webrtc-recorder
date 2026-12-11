@@ -1,0 +1,50 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "Key unit 90 loses the fragment that ends its frame and carries the marker, never repaired. The jitter buffer drops the unit's other 6 packets, and the writer drops units 91-179 until key unit 180. The track buffer asks 200-240 ms after unit 91 reveals the gap, and once a second while no key unit follows it: 3 requests. Key unit 180 ends the asking. RED when the start of key unit 90, which was read before the gap, ends the asking: the track buffer asks once, and the writer asks 2.5 s later. RED when the track buffer's key frame hint misses AV1 key units: it asks again 1 s after key unit 180 (4 requests).",
+  "traces": [
+    "av1-lost-fragment-end.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 3,
+    "max": 3
+  },
+  "bufferRequestsMs": [
+    {
+      "min": 3233.333,
+      "max": 3273.333
+    },
+    {
+      "min": 4233.333,
+      "max": 4273.333
+    },
+    {
+      "min": 5233.333,
+      "max": 5273.333
+    }
+  ],
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 120,
+    "max": 120
+  },
+  "packetsWritten": {
+    "min": 428,
+    "max": 428
+  },
+  "packetsLostMax": 1,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 90,
+      "max": 90
+    },
+    "videoSize": [640, 360]
+  }
+}

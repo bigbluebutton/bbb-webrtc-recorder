@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "As av1-new-sequence-header, but key unit 30, with the new sequence header, is lost whole. Unit 31 has an inter frame that states its size, 640x360. The recorder has no sequence header to read it with, since it forgets the old one at a loss. So it neither reads the frame nor refuses it: the writer drops units 31-59 as it waits for key unit 60. The track buffer asks once, 200-240 ms after unit 31 reveals the gap. RED when the recorder keeps the old sequence header past the loss: it misreads the size, and counts unit 31 as malformed. The file is the same, so only discardedFrames shows it.",
+  "traces": [
+    "av1-lost-sequence-header.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 1,
+    "max": 1
+  },
+  "bufferRequestsMs": [
+    {
+      "min": 1233.333,
+      "max": 1273.333
+    }
+  ],
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 60,
+    "max": 60
+  },
+  "packetsWritten": {
+    "min": 267,
+    "max": 267
+  },
+  "packetsLostMax": 3,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 29,
+      "max": 29
+    },
+    "videoSize": [320, 180]
+  }
+}

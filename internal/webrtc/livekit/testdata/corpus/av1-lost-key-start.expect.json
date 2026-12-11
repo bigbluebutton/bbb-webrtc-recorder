@@ -1,0 +1,42 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "Key unit 30, of three spatial layers, loses its first packet, with the sequence header and the base layer's start. It is never repaired. The jitter buffer drops the rest of the base layer, and releases the other two layers, whole, in a sample that does not follow. Without a sequence header they are no key unit, so the writer drops units 30-59 and resumes at key unit 60. The track buffer asks once, 200-240 ms after the reveal. RED when a unit with no sequence header to read it with counts as a key unit: units 30-59 are written (90), and key block 30 has no base layer.",
+  "traces": [
+    "av1-lost-key-start.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 1,
+    "max": 1
+  },
+  "bufferRequestsMs": [
+    {
+      "min": 1200.375,
+      "max": 1240.375
+    }
+  ],
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 60,
+    "max": 60
+  },
+  "packetsWritten": {
+    "min": 198,
+    "max": 198
+  },
+  "packetsLostMax": 1,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 30,
+      "max": 30
+    },
+    "videoSize": [640, 360]
+  }
+}

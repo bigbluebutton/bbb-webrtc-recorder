@@ -56,6 +56,16 @@
     "packetsLost": 0,
     "packetsDropped": 3
   },
+  "av1-c15-start-small-key": {
+    "file": "4c049ef0cb1257a07259ef9d60d047c2f75c51010ecf9ec5fa4175f0bf6eeb44",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [
+      3000
+    ],
+    "packets": 390,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
   "av1-c17-eof-after-gap": {
     "file": "c3e2939d9390c392d5587dd9fb62ac10edb7faadb55687f6a468277f950541c5",
     "bufferRequestsUs": [],
@@ -100,6 +110,62 @@
     "packetsLost": 0,
     "packetsDropped": 0
   },
+  "av1-hidden-frames": {
+    "file": "0552acbd71582c87d5f491b57069c18bd3090d4b8c0ca5f7ddc62ca1976af565",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 163,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-layer-switch": {
+    "file": "2cc2549e890a4a5e10e4093ab4535d80922379f9f303862541ef947fb8e05fad",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 186,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-lost-fragment-end": {
+    "file": "9a4438ac95fdd664260d8c66712a0b4bb17a868a72ebc3abaa7e43b81539ea6e",
+    "bufferRequestsUs": [
+      3233333,
+      4233333,
+      5233333
+    ],
+    "writerRequestsUs": [],
+    "packets": 428,
+    "packetsLost": 1,
+    "packetsDropped": 6
+  },
+  "av1-lost-key-start": {
+    "file": "0084dfafa02560ed691541c4d714a8fdb11a600a92e414e1cda3dd874c0a0b3a",
+    "bufferRequestsUs": [
+      1203000
+    ],
+    "writerRequestsUs": [],
+    "packets": 198,
+    "packetsLost": 1,
+    "packetsDropped": 2
+  },
+  "av1-lost-sequence-header": {
+    "file": "c458b4b511f92278a7c9e17cb73fbfd63ad758cee467d3be7da9e5005c577a2f",
+    "bufferRequestsUs": [
+      1233333
+    ],
+    "writerRequestsUs": [],
+    "packets": 267,
+    "packetsLost": 3,
+    "packetsDropped": 0
+  },
+  "av1-new-sequence-header": {
+    "file": "68dbba1caef5df4e4edde255b1fa2d4ec705d4c82bb5cf1714ed19ffe9ff2943",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 270,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
   "av1-padding-empty": {
     "file": "7de96f0a47adede68ccfbb545c4e28353149cfcfe5dd04aeff9cba47e7d0f3bf",
     "bufferRequestsUs": [],
@@ -123,6 +189,34 @@
     "packets": 254,
     "packetsLost": 0,
     "packetsDropped": 0
+  },
+  "av1-svc-missing-top": {
+    "file": "025f04edd4de2b5d2cb55aa0bd3ec71b87fa0c3071396e9df13f8b225612108b",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 182,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-tile-groups": {
+    "file": "d9673912798c6d35fc746176a4c20b5cee72c5323d1da71da87d9defae971f04",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 122,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-w0-obu-size": {
+    "file": "b7cd565d5d05801dd8a393e8ab13f000272f6ae0137665960101f0a96e3232f4",
+    "bufferRequestsUs": [
+      900000,
+      1900000,
+      2900000
+    ],
+    "writerRequestsUs": [],
+    "packets": 212,
+    "packetsLost": 1,
+    "packetsDropped": 1
   },
   "av1-wrap-seq-ts": {
     "file": "0216f047ba3b00379af8a29282e7baab43b6adf5da40fbafced3c579ce340127",

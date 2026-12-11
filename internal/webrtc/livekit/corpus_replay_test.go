@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -88,6 +89,9 @@ type checks struct {
 	// MediaStartUs is the media span's start, in µs on the trace's atUs
 	// timeline, for a seed whose start is not the ideal one.
 	MediaStartUs *float64 `json:"mediaStartUs,omitempty"`
+	// DiscardedFrames counts the video frames the recorder discards, by
+	// reason (types.DiscardReasons). An empty object asks for none.
+	DiscardedFrames map[string]int `json:"discardedFrames,omitempty"`
 }
 
 type expectation struct {
@@ -147,6 +151,10 @@ func (e *checks) violations(r replayResult) []string {
 	}
 	if e.PacketsLostMin != nil && r.packetsLost < *e.PacketsLostMin {
 		add(fmt.Sprintf("packetsLost = %d, want >= %d", r.packetsLost, *e.PacketsLostMin))
+	}
+
+	if e.DiscardedFrames != nil && !maps.Equal(r.discarded, e.DiscardedFrames) {
+		add(fmt.Sprintf("discardedFrames = %v, want %v", r.discarded, e.DiscardedFrames))
 	}
 
 	if e.Webm != nil {
@@ -686,9 +694,9 @@ func (r replayResult) String() string {
 			p.IdealStartUs)
 	}
 
-	return fmt.Sprintf("buffer=%d%s writer=%d%s frames v=%d a=%d packets=%d lost=%d dropped=%d webm=%s",
+	return fmt.Sprintf("buffer=%d%s writer=%d%s frames v=%d a=%d packets=%d lost=%d dropped=%d discarded=%v webm=%s",
 		len(r.bufferRequests), reqs(r.bufferRequests), len(r.writerRequests), reqs(r.writerRequests),
-		r.videoFrames, r.audioFrames, r.packets, r.packetsLost, r.packetsDropped, webm)
+		r.videoFrames, r.audioFrames, r.packets, r.packetsLost, r.packetsDropped, r.discarded, webm)
 }
 
 // TestCorpusReplay plays each seed of testdata/corpus through the read loop,
@@ -940,6 +948,41 @@ func TestReplayAV1(t *testing.T) {
 			assert.Len(t, fileViolations(t, r, []*corpus.Trace{tr}), 1, "the file must pass CheckAV1")
 		})
 	}
+}
+
+// TestReplayAV1UnitSplitByAMarker replays a camera in two spatial layers
+// whose unit 10 has a marker on its base layer too. The track buffer releases
+// that unit as two samples, and the writer writes a block for each, both at
+// the unit's time. The second block breaks the placement and file checks of
+// TestCorpusReplay, so this cannot be a seed.
+func TestReplayAV1UnitSplitByAMarker(t *testing.T) {
+	tr := av1Generate(t, corpus.AV1Options{SpatialLayers: 2})
+	// Every layer of a unit has 2 packets.
+	base := 10*4 + 1
+	require.False(t, tr.Records[base].M)
+	require.Equal(t, tr.Records[base].TS, tr.Records[base+1].TS)
+	tr.Records[base].M = true
+	var err error
+	tr.Records, err = corpus.Apply(tr.Records, corpus.EOFAt(tr.Records[len(tr.Records)-1].AtUs+50000))
+	require.NoError(t, err)
+
+	var r replayResult
+	synctest.Test(t, func(t *testing.T) {
+		r = replayTraces(t, []*corpus.Trace{tr})
+	})
+	t.Logf("measured: %s", r)
+
+	require.NoError(t, r.webmErr)
+	assert.Equal(t, 61, r.videoFrames, "60 units, one of them in two blocks")
+	assert.Empty(t, r.requests())
+	assert.Empty(t, r.discarded)
+
+	vt := r.webm.Track(oracle.CodecAV1)
+	require.NotNil(t, vt)
+	require.NoError(t, vt.CheckAV1())
+	assert.Equal(t, []int64{333}, vt.DuplicatePTS)
+	require.ErrorContains(t, r.videoPlaceErr, "block 11 (PTS 333 ms): tags not increasing")
+	require.ErrorContains(t, r.blocksErr, "2 blocks unlike their units")
 }
 
 // TestKeyframeLoopDoesNotPersist closes the loop the corpus cannot: the

@@ -29,6 +29,7 @@ type replayResult struct {
 	packets        int    // packets the track buffers released to the writer
 	packetsLost    uint64 // summed over the tracks' jitter buffers
 	packetsDropped uint64
+	discarded      map[string]int // video frames the recorder discarded, by reason
 	webm           *oracle.Summary
 	webmErr        error
 	file           []byte // the recording as written
@@ -186,6 +187,7 @@ func (h *replayHarness) run(onRequest func(ssrc uint32), srcs ...trackSource) re
 	if st := h.rec.GetStats(); st != nil {
 		if st.Video != nil {
 			r.videoFrames = st.Video.WrittenSamples
+			r.discarded = st.Video.DiscardedFrames
 		}
 		if st.Audio != nil {
 			r.audioFrames = st.Audio.WrittenSamples

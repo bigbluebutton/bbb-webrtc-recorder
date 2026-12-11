@@ -1,0 +1,53 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "Every packet has W = 0, with a length before every OBU element, and every OBU keeps obu_size. The AV1 RTP payload format allows both. Every unit is written but 20-59: unit 20 loses a packet, never repaired, and key unit 60 is the next. RED when W = 0 reads as W = 1, or when obu_size reads as part of the OBU's payload: the recorder reads no key unit, and nothing is written.",
+  "traces": [
+    "av1-w0-obu-size.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 3,
+    "max": 3
+  },
+  "bufferRequestsMs": [
+    {
+      "min": 900,
+      "max": 940
+    },
+    {
+      "min": 1900,
+      "max": 1940
+    },
+    {
+      "min": 2900,
+      "max": 2940
+    }
+  ],
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 65,
+    "max": 65
+  },
+  "packetsWritten": {
+    "min": 212,
+    "max": 212
+  },
+  "packetsLostMax": 1,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 40,
+      "max": 40
+    },
+    "videoSize": [640, 360]
+  },
+  "residuals": [
+    "bufferRequests: ideal 2. The track buffer's key frame hint, LiveKit's IsAV1KeyFrame, misses a key unit sent with W = 0. So after a gap the track buffer asks once a second to the end of the track, past key unit 60"
+  ]
+}
