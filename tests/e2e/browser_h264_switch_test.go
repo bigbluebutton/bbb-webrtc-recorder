@@ -4,9 +4,6 @@ package e2e
 
 import (
 	"context"
-	"fmt"
-	"os/exec"
-	"strings"
 	"testing"
 	"time"
 
@@ -128,13 +125,9 @@ func checkBrowserLayerSwitch(t *testing.T, codec CameraCodec) {
 	t.Run("ffmpeg", func(t *testing.T) {
 		checkDecodes(t, rec.Path, webm.Blocks, span, time.Duration(webm.MaxGapMs)*time.Millisecond)
 
-		// The size of each picture, one per block: baseline H.264 and VP9
-		// decode in the order they are sent.
-		out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0",
-			"-show_entries", "frame=width,height", "-of", "csv=p=0:s=x", rec.Path).Output()
-		require.NoError(t, err, "ffprobe frame sizes")
-		sizes := strings.Fields(string(out))
-		require.Len(t, sizes, len(p.Blocks), "ffprobe: pictures")
+		// The size of each picture. Each block gives one, in the blocks' order.
+		sizes := pictureSizes(ctx, t, rec.Path, requireDecoder(t, webm.Codec))
+		require.Len(t, sizes, len(p.Blocks), "pictures")
 
 		for i := 1; i < len(p.Blocks); i++ {
 			if p.Blocks[i].PTS == p.Blocks[i-1].PTS {
@@ -142,10 +135,11 @@ func checkBrowserLayerSwitch(t *testing.T, codec CameraCodec) {
 			}
 		}
 
-		// Any size but h's is q, as in testBrowserSimulcast.
-		h := fmt.Sprintf("%dx%d", bbbCameraLayers[1].Width, bbbCameraLayers[1].Height)
+		// Chromium can send a layer smaller than LiveKit lists it. Only h can be
+		// wider than q's listed width.
+		isH := func(s pictureSize) bool { return s.Width > int(bbbCameraLayers[0].Width) }
 		var down, up bool
-		prev := ""
+		var prev pictureSize
 		for i, size := range sizes {
 			if size == prev {
 				continue
@@ -153,8 +147,8 @@ func checkBrowserLayerSwitch(t *testing.T, codec CameraCodec) {
 
 			at := p.placed(p.Blocks[i])
 			t.Logf("camera: %s from the block placed %v after h stopped", size, at.Sub(dropped))
-			down = down || (prev == h && at.After(dropped) && at.Before(restored))
-			up = up || (down && size == h && at.After(restored))
+			down = down || (isH(prev) && !isH(size) && at.After(dropped) && at.Before(restored))
+			up = up || (down && isH(size) && at.After(restored))
 			prev = size
 		}
 

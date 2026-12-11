@@ -5,9 +5,11 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -208,4 +210,35 @@ func pictureHashes(ctx context.Context, t *testing.T, path string, decoder []str
 	}
 
 	return hashes
+}
+
+// pictureSize prints as 640x480.
+type pictureSize struct{ Width, Height int }
+
+func (s pictureSize) String() string { return fmt.Sprintf("%dx%d", s.Width, s.Height) }
+
+// showinfoSize finds the size in the line that ffmpeg's showinfo filter logs
+// for each picture.
+var showinfoSize = regexp.MustCompile(`showinfo.* n: *\d+ .* s:(\d+)x(\d+) `)
+
+// pictureSizes is pictureHashes for the size of each picture. A layer switch
+// can change it, and the track entry keeps the first key frame's.
+func pictureSizes(ctx context.Context, t *testing.T, path string, decoder []string) []pictureSize {
+	t.Helper()
+
+	args := slices.Concat([]string{"-nostdin", "-hide_banner", "-nostats"}, decoder,
+		[]string{"-i", path, "-vf", "showinfo", "-f", "null", "-"})
+	out, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput()
+	require.NoError(t, err, "ffmpeg showinfo %s: %s", path, out)
+
+	var sizes []pictureSize
+	for _, m := range showinfoSize.FindAllSubmatch(out, -1) {
+		w, err := strconv.Atoi(string(m[1]))
+		require.NoError(t, err)
+		h, err := strconv.Atoi(string(m[2]))
+		require.NoError(t, err)
+		sizes = append(sizes, pictureSize{w, h})
+	}
+
+	return sizes
 }
