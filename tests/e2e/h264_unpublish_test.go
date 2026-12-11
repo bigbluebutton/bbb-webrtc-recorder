@@ -41,7 +41,7 @@ func TestH264UnpublishWritesNoBlankFrames(t *testing.T) {
 
 	span := time.Duration(mkv.LastPTS-mkv.FirstPTS)*time.Millisecond + frameInterval
 	t.Run("ffmpeg", func(t *testing.T) { checkDecodes(t, r.Rec.Path, mkv.Blocks, span, frameInterval) })
-	t.Run("pictures", func(t *testing.T) { checkClipPictures(t, r.Rec.Path, h264ClipPath, mkv.Blocks) })
+	t.Run("pictures", func(t *testing.T) { checkClipPictures(t, r.Rec.Path, h264ClipPath, mkv) })
 }
 
 type unpublishRun struct {

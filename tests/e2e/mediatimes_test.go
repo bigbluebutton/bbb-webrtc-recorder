@@ -166,17 +166,27 @@ type placement struct {
 	Median    float64 // ms
 }
 
-// checkPlacement checks that every block of rec's file plays within
-// framePlacementBound of its frame's time in sends, the due time frameSends
-// gives. It also checks that stop carries the file's media span. It returns
-// false, a failure already reported, when the recorder sent no
-// recordingMediaStarted for rec.
+// checkPlacement is checkBlockPlacement on the blocks of rec's file, each
+// matched to its frame by the frame's tag.
 func checkPlacement(ctx context.Context, t *testing.T, d *Driver, name string, rec *Recording,
 	sends map[int]time.Time, stop *events.RecordingStopped, maxStep time.Duration,
 ) (placement, bool) {
 	t.Helper()
 
-	p := placement{Blocks: readTaggedBlocks(t, rec.Path)}
+	return checkBlockPlacement(ctx, t, d, name, rec, readTaggedBlocks(t, rec.Path), sends, stop, maxStep)
+}
+
+// checkBlockPlacement checks that every block of rec's file plays within
+// framePlacementBound of its frame's time in sends, the due time frameSends
+// gives. It also checks that stop carries the file's media span. It returns
+// false, a failure already reported, when the recorder sent no
+// recordingMediaStarted for rec.
+func checkBlockPlacement(ctx context.Context, t *testing.T, d *Driver, name string, rec *Recording, blocks []taggedBlock,
+	sends map[int]time.Time, stop *events.RecordingStopped, maxStep time.Duration,
+) (placement, bool) {
+	t.Helper()
+
+	p := placement{Blocks: blocks}
 	for _, b := range p.Blocks {
 		_, ok := sends[b.Frame]
 		require.True(t, ok, "%s: frame %d was not sent", name, b.Frame)

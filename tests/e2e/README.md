@@ -24,7 +24,7 @@ For each test, the harness:
   Its generated config turns on Prometheus, trace capture (header mode) and
   the stats file, and gives it its own recordings directory;
 - publishes VP8, H.264, VP9, AV1 and Opus tracks from `internal/corpus`
-  generator schedules, or a real H.264 or VP9 clip, in real time. The
+  generator schedules, or a real H.264, VP9 or AV1 clip, in real time. The
   publisher answers each PLI with a key frame after a set delay, paced over
   a set spread, and can withhold packets (loss nothing repairs) or pause
   whole frames.
@@ -49,8 +49,9 @@ those frames had one.
 | `TestH264UnrepairedLossRequestsKeyframe` | **H.264 loss that nothing repairs.** `TestUnrepairedLossRequestsKeyframe`'s scenario on an H.264 camera, with its checks. Each frame is one slice of 8 FU-A fragments, and the third is withheld. The file must skip the frames from the lossy one to the PLI's key frame, and resume at that key frame. |
 | `TestVP9UnrepairedLossRequestsKeyframe` | **VP9 loss that nothing repairs.** `TestUnrepairedLossRequestsKeyframe`'s scenario on a VP9 camera, with its checks. One picture, of 8 packets, loses its third. The file must skip the pictures from that one to the PLI's key picture, and resume at that key picture. |
 | `TestAV1UnrepairedLossRequestsKeyframe` | **AV1 loss that nothing repairs.** `TestUnrepairedLossRequestsKeyframe`'s scenario on an AV1 camera, with its checks. One temporal unit, of 8 packets, loses its third. The file must skip the units from that one to the PLI's key unit, and resume at that key unit. |
-| `TestH264ClipDecodes` | **H.264 decode.** A real x264 clip (see [The H.264 clip](#the-h264-clip)), packetized with pion's `H264Payloader` at a 300-byte MTU so that every slice goes as FU-A fragments, records for 6 s. The publisher answers a PLI with the clip's next key frame. The file must pass the oracle's checks and hold every frame sent from its first block to its last. `ffmpeg -v error -xerror -err_detect explode -i <file> -fps_mode vfr -f null -`, with `-vsync vfr` for ffmpeg before 5.1, must exit 0 and print nothing, so ffmpeg may not conceal a frame. ffprobe must decode one frame per block. Each picture ffmpeg decodes from the file must be the clip's next one, compared through `-f framemd5`. `ffmpeg -i <file> -c copy`, as BBB's archive step runs it, must give a Matroska file with the recording's duration. |
+| `TestH264ClipDecodes` | **H.264 decode.** A real x264 clip (see [The H.264 clip](#the-h264-clip)), packetized with pion's `H264Payloader` at a 300-byte MTU so that every slice goes as FU-A fragments, records for 6 s. The publisher answers a PLI with the clip's next key frame. The file must pass the oracle's checks and hold every frame sent from its first block to its last. Each block must play when its frame was sent. `ffmpeg -v error -xerror -err_detect explode -i <file> -fps_mode vfr -f null -`, with `-vsync vfr` for ffmpeg before 5.1, must exit 0 and print nothing, so ffmpeg may not conceal a frame. ffprobe must decode one frame per block. Each picture ffmpeg decodes from the file must be the clip's next one, compared through `-f framemd5`, and the clip must decode to one picture per frame. `ffmpeg -i <file> -c copy`, as BBB's archive step runs it, must give a Matroska file with the recording's duration. |
 | `TestVP9ClipDecodes` | **VP9 decode.** `TestH264ClipDecodes`'s scenario on a real libvpx clip (see [The VP9 clip](#the-vp9-clip)), packetized with pion's `VP9Payloader`, with its checks. The picture comparison finds a damaged frame, for which ffmpeg may report no error. The file is remuxed to WebM. |
+| `TestAV1ClipDecodes` | **AV1 decode.** `TestH264ClipDecodes`'s scenario on a real libaom clip (see [The AV1 clip](#the-av1-clip)), packetized with pion's `AV1Payloader`, with its checks. A temporal unit is one block, and must decode to one picture, also when it holds hidden frames or only a `show_existing_frame` header. ffmpeg decodes and counts the pictures with libdav1d and `-flags low_delay`. ffprobe only names the codec. The file is remuxed to WebM. |
 | `TestH264UnpublishWritesNoBlankFrames` | **H.264 unpublish.** The H.264 clip records for 3 s, until its publisher stops sharing the camera. LiveKit sends the recorder's downtrack blank 2x2 key frames as it closes it, and the driver stops the session 500 ms later, as the SFU does on `track_unpublished`. The trace must hold blank frames. The file must pass the oracle's H.264 checks and the ffmpeg checks of `TestH264ClipDecodes`, the picture comparison included, so it holds none of them. |
 | `TestVP9UnpublishWritesEveryFrame` | **VP9 unpublish.** A tagged VP9 camera records for 3 s, until its publisher stops sharing it, as in `TestH264UnpublishWritesNoBlankFrames`. The file must pass the oracle's VP9 checks, and each block must hold the frame after the previous block's. At most one frame read, which the unpublish cut short, may be missing. |
 | `TestAV1UnpublishWritesEveryFrame` | **AV1 unpublish.** `TestVP9UnpublishWritesEveryFrame`'s scenario on a tagged AV1 camera, with its frame checks. The file must pass the oracle's AV1 checks. |
@@ -228,7 +229,7 @@ Environment:
 | `E2E_BROWSER=1` | Run the browser scenarios. They need Node and the runner set up (see [Browser mode](#browser-mode)). |
 | `E2E_BROWSER_REQUIRED=1` | Fail the browser scenarios instead of skipping them when they cannot run. |
 | `E2E_BROWSER_BIN` | Run this Chrome or Chromium binary instead of Playwright's Chromium. |
-| `E2E_FFMPEG_REQUIRED=1` | Fail the ffmpeg checks instead of skipping them when `ffmpeg` or `ffprobe` is not on `PATH`. CI sets it. |
+| `E2E_FFMPEG_REQUIRED=1` | Fail the ffmpeg checks instead of skipping them when `ffmpeg`, `ffprobe` or, for AV1, ffmpeg's libdav1d decoder is missing. CI sets it. |
 
 The child processes do not inherit `BBBRECORDER_*`, `LIVEKIT_*`, `REDIS_*`,
 `NODE_IP` or `UDP_PORT`, so a shell set up for a dev recorder cannot override
@@ -240,8 +241,11 @@ a `-timeout`.
 
 The H.264 scenarios have `H264` in their names, the VP9 ones `VP9` and the
 AV1 ones `AV1`. The decode checks need `ffmpeg` and `ffprobe`, 4.2 or
-later. An H.264 recording is Matroska, `.mkv`, and the oracle reads it as it
-reads a WebM.
+later. The AV1 ones also need its libdav1d decoder, and have only run on
+ffmpeg 6.1.
+
+An H.264 recording is Matroska, `.mkv`, and the oracle reads it as it reads
+a WebM.
 
 Run them on LiveKit 1.13.7 as well as on a newer one. Only 1.13.5 to 1.13.9
 give the padding a payload, so only there can the flowing scenarios catch
@@ -305,6 +309,29 @@ ffmpeg -f lavfi -i testsrc=size=640x360:rate=15 -t 4 -c:v libvpx-vp9 \
   -pix_fmt yuv420p -deadline realtime -cpu-used 5 \
   -lag-in-frames 0 -auto-alt-ref 0 -g 15 -b:v 60k -f ivf vp9-640x360-15fps.ivf
 ```
+
+### The AV1 clip
+
+`testdata/av1-640x360-15fps.ivf` is 4 s of libaom output: 640x360 at 15 fps,
+profile 0, 60 temporal units. A key unit comes every 15 units.
+
+libaom's good usage looks ahead. It codes some frames hidden, before their
+turn, and shows most of them later. The clip holds 24 hidden frames, in 15
+units that also hold a shown frame. Another 19 units are only a
+`show_existing_frame` header, which shows one of the hidden frames.
+
+Ubuntu 24.04's ffmpeg 6.1.1, with libaom 3.8.2, made it:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=640x360:rate=15 -t 4 -c:v libaom-av1 \
+  -usage good -cpu-used 6 -threads 1 -row-mt 0 -g 15 -keyint_min 15 \
+  -pix_fmt yuv420p -b:v 150k -f ivf av1-640x360-15fps.ivf
+```
+
+With one thread and no row threading, two runs gave the same bytes. The
+tests depend on its size, unit count and key unit interval, and on the
+hidden frames and `show_existing_frame` headers. At `clipMTU`, some OBU must
+take several packets, both in the key units and in the others.
 
 ### The NACK scenario (root)
 

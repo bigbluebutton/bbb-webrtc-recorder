@@ -14,6 +14,7 @@ import (
 
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/pubsub/events"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/webrtc/recorder"
 	"github.com/google/uuid"
 	"github.com/pion/rtp"
 	"github.com/pion/rtp/codecs"
@@ -22,8 +23,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// README.md's "The H.264 clip" and "The VP9 clip" say what each clip holds
-// and how to make it.
+// README.md's "The H.264 clip", "The VP9 clip" and "The AV1 clip" say what
+// each clip holds and how to make it.
 const (
 	h264ClipPath = "testdata/h264-cbp-640x360-15fps.h264"
 	clipFPS      = 15
@@ -160,7 +161,7 @@ func checkClipDecodes(t *testing.T, path string, schedule *corpus.Trace, publish
 
 	out := ReadOutput(t, rec, cam.SID)
 	webm := out.WebM
-	sent := sentInFile(t, out, cam)
+	first, sent := sentInFile(t, out, cam)
 
 	t.Logf("%s: blocks=%d keyFrames=%d size=%dx%d pts=[%d,%d] maxGap=%dms; sent in its span=%d; plis=%v",
 		cam.codec, webm.Blocks, codecKeyFrames(t, webm), webm.Width, webm.Height, webm.FirstPTS, webm.LastPTS, webm.MaxGapMs, sent, out.PLIs)
@@ -173,33 +174,45 @@ func checkClipDecodes(t *testing.T, path string, schedule *corpus.Trace, publish
 	assert.GreaterOrEqual(t, webm.Blocks, int(clipFPS*(stopSent.Sub(started)-startupAllowance).Seconds()), "frames written")
 	assert.Equal(t, sent, webm.Blocks, "blocks: the frames sent from the first block to the last")
 
+	// The frames have no tag: it would change their pictures, and an AV1
+	// show_existing_frame header has no room for one. The file holds every
+	// frame in order, so block i is the i-th sent after the first. The
+	// pictures check below holds that order.
+	blocks := make([]taggedBlock, 0, webm.Blocks)
+	for i, pts := range webm.PTS {
+		blocks = append(blocks, taggedBlock{PTS: pts, Frame: first + i})
+	}
+	checkBlockPlacement(ctx, t, s.Driver, "camera", rec, blocks, frameSends(cam), stop, recorder.MaxVideoStep)
+
 	span := time.Duration(webm.LastPTS-webm.FirstPTS)*time.Millisecond + frameInterval
 	t.Run("ffmpeg", func(t *testing.T) { checkDecodes(t, rec.Path, webm.Blocks, span, frameInterval) })
-	t.Run("pictures", func(t *testing.T) { checkClipPictures(t, rec.Path, path, webm.Blocks) })
+	t.Run("pictures", func(t *testing.T) { checkClipPictures(t, rec.Path, path, webm) })
 }
 
-// sentInFile counts the frames tr sent from the frame of out's first block
-// to that of its last. The file starts at the first key frame read, and
-// LiveKit moves timestamps by a constant, so PTS steps map to the trace's
-// timestamps (traceFrames).
-func sentInFile(t *testing.T, out *Output, tr *PubTrack) int {
+// sentInFile returns the index of the frame tr sent that out's first block
+// holds. It also counts the frames sent from there to the last block's. The
+// file starts at the first key frame read, and LiveKit moves timestamps by a
+// constant, so PTS steps map to the trace's timestamps (traceFrames).
+func sentInFile(t *testing.T, out *Output, tr *PubTrack) (first, count int) {
 	t.Helper()
 
 	frames := traceFrames(t, out.Trace, tr)
 	l := readTraceLoss(t, out.Trace)
 	require.NotEmpty(t, l.Keys, "key frames read")
 
-	first := l.Keys[0].TS
-	last := first + uint32((out.WebM.LastPTS-out.WebM.FirstPTS)*90)
+	firstTS := l.Keys[0].TS
+	lastTS := firstTS + uint32((out.WebM.LastPTS-out.WebM.FirstPTS)*90)
 
-	// PTS are whole ms: the last frame read within 1 ms of last is the
+	// PTS are whole ms: the frame read within 1 ms after lastTS is the
 	// file's last.
 	var read []uint32
 	for ts := range frames {
 		read = append(read, ts)
 	}
-	i := slices.IndexFunc(read, func(ts uint32) bool { d := int32(ts - last); return d >= 0 && d < 90 })
+	i := slices.IndexFunc(read, func(ts uint32) bool { d := int32(ts - lastTS); return d >= 0 && d < 90 })
 	require.GreaterOrEqual(t, i, 0, "no frame read at the last block's PTS")
 
-	return frames[read[i]] - frames[first] + 1
+	first = frames[firstTS]
+
+	return first, frames[read[i]] - first + 1
 }
