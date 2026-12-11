@@ -7,11 +7,128 @@
     "packetsLost": 0,
     "packetsDropped": 0
   },
+  "av1-c03-d11-30fps": {
+    "file": "6d0fa677e90e9a6f74998129d842deff2a00b8b5eaa260839671e0f704ba0555",
+    "bufferRequestsUs": [
+      3534533,
+      4534533,
+      5534533
+    ],
+    "writerRequestsUs": [],
+    "packets": 1267,
+    "packetsLost": 1,
+    "packetsDropped": 1
+  },
+  "av1-c11-dups-30fps": {
+    "file": "464d1993037b910981bfbe3624bd205e94e2c4377608a0a4bfb62551e783c1c8",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 502,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-c12-lkprobe-rtxdup": {
+    "file": "464d1993037b910981bfbe3624bd205e94e2c4377608a0a4bfb62551e783c1c8",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 502,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-c15-start-kfloss": {
+    "file": "d20dea0a5b8c5b2a306fb31ff742e8bc9593cd0882f7f737022bfd7879dcdc36",
+    "bufferRequestsUs": [
+      202333,
+      1202333
+    ],
+    "writerRequestsUs": [],
+    "packets": 497,
+    "packetsLost": 0,
+    "packetsDropped": 4
+  },
+  "av1-c15-start-midframe": {
+    "file": "d20dea0a5b8c5b2a306fb31ff742e8bc9593cd0882f7f737022bfd7879dcdc36",
+    "bufferRequestsUs": [
+      2000000
+    ],
+    "writerRequestsUs": [],
+    "packets": 497,
+    "packetsLost": 0,
+    "packetsDropped": 3
+  },
+  "av1-c17-eof-after-gap": {
+    "file": "c3e2939d9390c392d5587dd9fb62ac10edb7faadb55687f6a468277f950541c5",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 197,
+    "packetsLost": 1,
+    "packetsDropped": 2
+  },
+  "av1-c24-blackout-9s-seq2160": {
+    "file": "bf08aa5e3f1923a4b585664dc5c80ba5dda18dc8da231eac46e24aed547d92b9",
+    "bufferRequestsUs": [
+      12500000
+    ],
+    "writerRequestsUs": [],
+    "packets": 1680,
+    "packetsLost": 2160,
+    "packetsDropped": 0
+  },
+  "av1-c24-blackout-9s-seq3240": {
+    "file": "e4869aea85536c67bd3dcb71d126237eea9f8d2e70a09e925d9ee25698f10f7d",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [
+      12303000
+    ],
+    "packets": 2520,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-c24-resume-4s": {
+    "file": "d5127da5970fa5962e374a00afcf2d1965cf79768c311e29bd465f9694ade4c5",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 735,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-c24-start-stall-2500ms": {
+    "file": "dddb6909dcc3abcd3c2d4112b57dbfb5a9e997bf3f725d448028c32c73678d1e",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 740,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-padding-empty": {
+    "file": "7de96f0a47adede68ccfbb545c4e28353149cfcfe5dd04aeff9cba47e7d0f3bf",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 190,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-padding-payload": {
+    "file": "7de96f0a47adede68ccfbb545c4e28353149cfcfe5dd04aeff9cba47e7d0f3bf",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 190,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
   "av1-svc-baseline": {
     "file": "7cce3e8354ddbc249759cdf3ce76717163d2c190b4018c44ee71b303521fdf5a",
     "bufferRequestsUs": [],
     "writerRequestsUs": [],
     "packets": 254,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-wrap-seq-ts": {
+    "file": "0216f047ba3b00379af8a29282e7baab43b6adf5da40fbafced3c579ce340127",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 364,
     "packetsLost": 0,
     "packetsDropped": 0
   },

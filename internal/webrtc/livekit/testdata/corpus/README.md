@@ -132,6 +132,19 @@ The class groups the seeds that guard one defect, or a few related ones, named i
 | `vp9-chrome-loss-padding` | vp9 | capture | Chrome, three spatial layers, loss, LiveKit 1.13.10 | Padding read late still counts as padding: the picture after it follows |
 | `av1-baseline` | av1 | synthetic | generators, three temporal layers | The ordinary AV1 path: one block per temporal unit, with the frame's data unchanged |
 | `av1-svc-baseline` | av1 | synthetic | generators, three spatial layers in key units, and only the top one in the other units | A key unit of several shown frames: one block that holds them all, in a track of the top layer's size |
+| `av1-padding-empty` | av1 | synthetic | `h264-padding-empty` for AV1 | Same defect |
+| `av1-padding-payload` | av1 | synthetic | `h264-padding-payload` for AV1 | Same defect. Unlike in `vp9-padding-payload`, the padding holds back no unit: its first byte reads as an aggregation header with Z = 0, the start of a frame |
+| `av1-c03-d11-30fps` | 3 | synthetic | `c03-d11-30fps` for AV1, three spatial layers in every unit | Same defect, in one layer's packet: the rest of the unit is released alone, in a sample that does not follow. The requests end at the next key unit |
+| `av1-c11-dups-30fps` | 11 | synthetic | `c11-dups-30fps` for AV1 | Same defect |
+| `av1-c12-lkprobe-rtxdup` | 12 | synthetic | `c12-lkprobe-rtxdup` for AV1 | Same defect |
+| `av1-c15-start-midframe` | 15 | synthetic | `c15-start-midframe` for AV1, three spatial layers | Same defect, inside the base layer: its tail expires, and the writer gets the other two layers without a sequence header |
+| `av1-c15-start-kfloss` | 15 | synthetic | `c15-start-kfloss` for AV1, three spatial layers | Same defect, in the base layer |
+| `av1-c17-eof-after-gap` | 17 | synthetic | `c17-eof-after-gap` for AV1 | Same defect |
+| `av1-c24-blackout-9s-seq2160` | 24 | synthetic | `c24-blackout-9s-seq2160` for AV1 | Same defect |
+| `av1-c24-blackout-9s-seq3240` | 24 | synthetic | `c24-blackout-9s-seq3240` for AV1 | Same defect: only the track buffer's follows flag shows the writer the gap |
+| `av1-c24-resume-4s` | 24 | synthetic | `c24-resume-4s` for AV1 (`PauseAV1`) | Same defect |
+| `av1-c24-start-stall-2500ms` | 24 | synthetic | `c24-start-stall-2500ms` for AV1 | Same defect |
+| `av1-wrap-seq-ts` | wrap | synthetic | `wrap-seq-ts-pic` for AV1 | Same defects, except the picture ID wrap: AV1 over RTP has no picture ID |
 
 ## Expect v1
 
