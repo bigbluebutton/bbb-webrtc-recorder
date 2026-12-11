@@ -37,11 +37,14 @@ func TestBrowserH264CameraDecodesAcrossALayerSwitch(t *testing.T) {
 func checkBrowserLayerSwitch(t *testing.T, codec CameraCodec) {
 	const (
 		dropFor = 3 * time.Second
-		// As in TestBrowserSimulcastMediaTimestamps, for each time LiveKit
-		// takes h.
-		upSwitchWait = 20 * time.Second
+		// How long each wait for LiveKit to take h may last. LiveKit can need h
+		// to flow for 10 s, and for 10 s more if Chromium then stops h.
+		// onHAfterStop and onH add 14 s.
+		upSwitchWait = 40 * time.Second
 		// This long with no request to h shows that LiveKit took it.
-		onH            = 2 * time.Second
+		onH = 2 * time.Second
+		// The same after Chromium stopped h: over the 10 s in waitForH.
+		onHAfterStop   = 12 * time.Second
 		stopTailFrames = 1 // as in checkBrowserCamera
 	)
 
@@ -64,33 +67,41 @@ func checkBrowserLayerSwitch(t *testing.T, codec CameraCodec) {
 	assert.Equal(t, layerSizes(bbbCameraLayers), layerSizes(listedLayers(ctx, t, s.LiveKit, room, cam.SID, codecs[0])),
 		"camera: the %s layers LiveKit lists", codec.Video)
 
-	// LiveKit asks h for a key frame about once a second, until it takes h.
-	hPLIs := func() int {
+	hStats := func() SenderStat {
 		st, ok := peer.SenderStats(cam.SID)["h"]
 		require.True(t, ok, "camera: no outbound-rtp stats for h")
-		return st.PLICount
+		return st
 	}
-	// The waits poll on the test's goroutine, as testBrowserSimulcast's do.
-	waitForH := func(after int, what string) {
+	// LiveKit asks h for a key frame about once a second, until it takes h. If
+	// Chromium then stops h for a moment, LiveKit goes back to q, and asks h
+	// again only once h has flowed for 10 s. The wait polls on the test's
+	// goroutine, as testBrowserSimulcast's do.
+	waitForH := func(before SenderStat, what string) {
 		deadline := time.Now().Add(upSwitchWait)
-		plis, since := after, time.Now()
-		for plis == after || time.Since(since) < onH {
+		last, since, quiet := before, time.Now(), onH
+		for last.PLICount == before.PLICount || time.Since(since) < quiet {
 			require.True(t, time.Now().Before(deadline), "LiveKit did not take h %s, or requests to h go on", what)
 			time.Sleep(250 * time.Millisecond)
-			if n := hPLIs(); n != plis {
-				plis, since = n, time.Now()
+			st := hStats()
+			switch {
+			case st.PacketsSent == last.PacketsSent:
+				t.Logf("camera: h sent nothing %s, at %d packets and %d PLIs", what, st.PacketsSent, st.PLICount)
+				since, quiet = time.Now(), onHAfterStop
+			case st.PLICount != last.PLICount:
+				since, quiet = time.Now(), onH
 			}
+			last = st
 		}
 	}
 
-	before := hPLIs()
+	before := hStats()
 	rec := record(ctx, t, s, room, cam.SID)
 	waitForH(before, "at the start")
 
 	peer.SetCameraLayer(cam.SID, "h", false)
 	dropped := time.Now()
 	time.Sleep(dropFor)
-	before = hPLIs()
+	before = hStats()
 	peer.SetCameraLayer(cam.SID, "h", true)
 	restored := time.Now()
 	waitForH(before, "back")
