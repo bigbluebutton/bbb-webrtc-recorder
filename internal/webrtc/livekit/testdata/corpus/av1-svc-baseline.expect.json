@@ -1,0 +1,35 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "4 s clean AV1 camera of three spatial layers, 160x90, 320x180 and 640x360. A key unit has a frame of each, all shown, and every other unit has the 640x360 frame alone. Each unit is one block with all its frames, and the file is 640x360. 0 requests, every unit written. RED when the track takes the size of the key unit's first frame, 160x90, or when the writer keeps only the last frame of a key unit.",
+  "traces": [
+    "av1-svc-baseline.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 120,
+    "max": 120
+  },
+  "packetsWritten": {
+    "min": 254,
+    "max": 254
+  },
+  "packetsLostMax": 0,
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [640, 360]
+  }
+}

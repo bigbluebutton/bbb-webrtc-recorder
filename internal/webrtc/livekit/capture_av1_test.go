@@ -141,6 +141,7 @@ var av1Shapes = []struct {
 	{"W = 0", corpus.AV1Options{AllLengths: true}},
 	{"obu_size", corpus.AV1Options{SpatialLayers: 2, SizeFields: true}},
 	{"tile groups", corpus.AV1Options{TileGroups: 4}},
+	{"tile groups in two spatial layers", corpus.AV1Options{SpatialLayers: 2, TileGroups: 4}},
 	{"hidden frames", corpus.AV1Options{AltRefInterval: 4}},
 }
 

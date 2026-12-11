@@ -41,8 +41,8 @@ type replayResult struct {
 	// is replayed.
 	videoPlace    *oracle.Placement
 	videoPlaceErr error
-	// The result of oracle.CheckH264Blocks or oracle.CheckVP9Blocks, set when
-	// that trace is H.264 or VP9.
+	// The result of oracle.CheckH264Blocks, oracle.CheckVP9Blocks or
+	// oracle.CheckAV1Blocks, set when that trace is H.264, VP9 or AV1.
 	blocksErr error
 	// The recorder's media span once closed, and the fake clock's time at
 	// the traces' atUs 0.

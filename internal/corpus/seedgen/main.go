@@ -666,6 +666,7 @@ func seeds() []seed {
 
 	out = append(out, h264Seeds(next)...)
 	out = append(out, vp9Seeds(next)...)
+	out = append(out, av1Seeds(next)...)
 
 	return out
 }

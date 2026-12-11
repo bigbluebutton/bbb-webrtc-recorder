@@ -1,4 +1,20 @@
 {
+  "av1-baseline": {
+    "file": "89b2d29036713fee18fe90c154f978e27087a0fbbf320061da545d90a6f213f5",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 1250,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
+  "av1-svc-baseline": {
+    "file": "7cce3e8354ddbc249759cdf3ce76717163d2c190b4018c44ee71b303521fdf5a",
+    "bufferRequestsUs": [],
+    "writerRequestsUs": [],
+    "packets": 254,
+    "packetsLost": 0,
+    "packetsDropped": 0
+  },
   "baseline-av": {
     "file": "14c4230aa2caa26fd556dc7129331b6cfc5d2842a547c3f859b0fdb37758e30b",
     "bufferRequestsUs": [],
