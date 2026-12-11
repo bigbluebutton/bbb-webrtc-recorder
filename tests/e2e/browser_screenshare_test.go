@@ -231,7 +231,7 @@ func joinViewer(t *testing.T, s *Stack, room, identity, sid string) <-chan struc
 	return subscribed
 }
 
-// screenFrame is an H.264 or VP9 frame in a trace.
+// screenFrame is an H.264 or VP9 frame, or an AV1 temporal unit, in a trace.
 type screenFrame struct {
 	TS      uint32
 	Packets int
@@ -239,8 +239,9 @@ type screenFrame struct {
 	// Key reports that its first packet starts a key frame, by LiveKit's own
 	// test: in H.264, that packet starts with an SPS.
 	Key bool
-	// Complete reports that its first packet starts a NAL unit, or a VP9
-	// frame, and that every packet from it to the marker was read.
+	// Complete reports that its first packet can start a sample (see
+	// screenFramesRead), and that every packet from it to the marker was
+	// read.
 	Complete bool
 	// Span is the time from its first packet read to its last. The jitter
 	// buffer drops the frame when Span reaches its latency.
@@ -285,9 +286,9 @@ func paddingInFirstFrame(tr *corpus.Trace) map[uint16]bool {
 // reads. A packet read again, e.g. over RTX, counts at its first read.
 //
 // The samples follow the vendored jitter buffer
-// (third_party/media-sdk/jitter). A sample runs from a packet that starts a
-// NAL unit, or a VP9 frame, to the next marker, with no sequence gap
-// (isComplete). The buffer counts its latency from the sample's first packet
+// (third_party/media-sdk/jitter). A sample's first packet starts a NAL unit,
+// a VP9 frame or an OBU. The sample runs to the next marker, with no sequence
+// gap (isComplete). The buffer counts its latency from that first packet
 // (popReady).
 //
 // LiveKit cuts a frame at a layer switch, and sends the new layer's key
@@ -301,10 +302,10 @@ func paddingInFirstFrame(tr *corpus.Trace) map[uint16]bool {
 // its Span decides whether the buffer drops it.
 //
 // LiveKit 1.13.5 to 1.13.9 give padding a payload, which the buffer also
-// takes as a NAL unit with no marker. Padding read before any media never
-// reaches a sample, and padding inside the first frame leaves a gap there
-// (see paddingInFirstFrame). The test takes other padding from the first
-// media read on, which can only lengthen a sample.
+// takes as a NAL unit, or an OBU, with no marker. Padding read before any
+// media never reaches a sample, and padding inside the first frame leaves a
+// gap there (see paddingInFirstFrame). The test takes other padding from the
+// first media read on, which can only lengthen a sample.
 //
 // In VP9 such padding starts no frame. The buffer holds the frame behind it
 // for the latency, then drops the padding and asks for a key frame.
@@ -323,6 +324,8 @@ func screenFramesRead(t *testing.T, tr *corpus.Trace) []screenFrame {
 		startsSample = (&codecs.VP9Packet{}).IsPartitionHead
 		startsKeyFrame = func(payload []byte) bool { return lkcodec.IsVP9KeyFrame(nil, payload) }
 		padHold = videoJitterLatency
+	case corpus.CodecAV1:
+		startsSample, startsKeyFrame = (&codecs.AV1Depacketizer{}).IsPartitionHead, lkcodec.IsAV1KeyFrame
 	default:
 		require.FailNow(t, "no frame starts", "codec %q", tr.Header.Codec)
 	}
@@ -435,6 +438,7 @@ func TestScreenFrameSamples(t *testing.T) {
 	}{
 		{corpus.CodecH264, []byte{0x67, 0x42}, []byte{0x65, 0x88}, []byte{0x41, 0x9a}, []byte{0x7c, 0x85}, 50 * time.Millisecond},
 		{corpus.CodecVP9, []byte{0x08, 0x82}, []byte{0x04, 0x00}, []byte{0x4c, 0x86}, []byte{0x48, 0x86}, videoJitterLatency + 50*time.Millisecond},
+		{corpus.CodecAV1, []byte{0x68, 0x01, 0x08, 0x30, 0x10}, []byte{0x90, 0x00}, []byte{0x10, 0x30, 0x30}, []byte{0x50, 0x30, 0x30}, 50 * time.Millisecond},
 	} {
 		t.Run(string(c.codec), func(t *testing.T) {
 			var records []corpus.Record

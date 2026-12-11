@@ -106,6 +106,8 @@ func checkBrowserCamera(t *testing.T, c browserCamera) {
 
 	if codec == corpus.CodecVP9 {
 		require.Positive(t, layered, "pictures of several frames read")
+	}
+	if codec != corpus.CodecH264 {
 		assert.Equal(t, !c.noDescriptor, slices.Contains(peer.HeaderExtensions(cam.SID), dependencyDescriptorURI),
 			"Chromium sends the dependency descriptor")
 	}
@@ -121,6 +123,12 @@ func checkBrowserCamera(t *testing.T, c browserCamera) {
 		unwritable = slices.IndexFunc(screenFramesRead(t, out.Trace), func(f screenFrame) bool { return f.Key && f.Complete })
 		require.GreaterOrEqual(t, unwritable, 0, "a whole key picture read")
 		assert.Equal(t, frames[unwritable].TS, blocks[0].Frame.TS, "the file starts at the first whole key picture read")
+		// See TestBrowserVP9Camera.
+		if codec == corpus.CodecVP9 {
+			assert.Positive(t, unwritable, "pictures read before the first whole key picture")
+		}
+	}
+	if unwritable > 0 {
 		asked := slices.IndexFunc(out.Trace.Records, func(r corpus.Record) bool {
 			return r.T == corpus.RecordPLI && r.AtUs < blocks[0].Frame.Read
 		})
