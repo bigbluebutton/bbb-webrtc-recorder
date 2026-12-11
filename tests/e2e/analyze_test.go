@@ -110,8 +110,8 @@ func assertVP8KeyFlags(t *testing.T, sum *oracle.Summary, path string) {
 	}
 }
 
-// checkTrackCodec checks that tr is of codec, H.264 or VP9, and passes the
-// oracle's checks of that codec.
+// checkTrackCodec checks that tr is of codec, H.264, VP9 or AV1, and passes
+// the oracle's checks of that codec.
 func checkTrackCodec(t *testing.T, codec corpus.Codec, tr *oracle.Track) {
 	t.Helper()
 
@@ -122,6 +122,9 @@ func checkTrackCodec(t *testing.T, codec corpus.Codec, tr *oracle.Track) {
 	case corpus.CodecVP9:
 		require.Equal(t, oracle.CodecVP9, tr.Codec)
 		assert.NoError(t, tr.CheckVP9())
+	case corpus.CodecAV1:
+		require.Equal(t, oracle.CodecAV1, tr.Codec)
+		assert.NoError(t, tr.CheckAV1())
 	default:
 		require.FailNow(t, "no oracle checks", "codec %q", codec)
 	}

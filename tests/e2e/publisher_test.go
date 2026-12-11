@@ -80,10 +80,10 @@ type TrackOptions struct {
 	Drop func(SentPacket) bool
 	// Width and Height are the signalled video dimensions (default 640x480).
 	Width, Height int
-	// TagFrames writes each frame's index into its first packet, after the
-	// codec's header, for corpus.TaggedFrame to read from the recording. An
-	// H.264 frame takes it in its first slice (corpus.TagH264Frame), and a
-	// VP9 picture in each of its frames (corpus.TagVP9Frame).
+	// TagFrames writes each frame's index into its packets, after the
+	// codec's header, for corpus.TaggedFrame to read from the recording.
+	// See tag, and the corpus functions it calls, for where each codec's
+	// frame takes it.
 	TagFrames bool
 	// TagOffset is added to each frame index TagFrames writes. Simulcast
 	// layers use different offsets, so a tag read from the recording shows
@@ -151,6 +151,8 @@ var (
 		SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
 	}
 	vp9Capability = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP9, ClockRate: 90000, SDPFmtpLine: "profile-id=0"}
+	// pion and LiveKit register AV1 without an fmtp line.
+	av1Capability = webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeAV1, ClockRate: 90000}
 )
 
 // PublishVP8 publishes a VP8 track sending o.Schedule.
@@ -168,6 +170,12 @@ func (p *Publisher) PublishH264(o TrackOptions) *PubTrack {
 // defaults to GenerateVP9's.
 func (p *Publisher) PublishVP9(o TrackOptions) *PubTrack {
 	return p.publishCamera(vp9Capability, o, 640, 360)
+}
+
+// PublishAV1 publishes an AV1 track sending o.Schedule. The signalled size
+// defaults to GenerateAV1's.
+func (p *Publisher) PublishAV1(o TrackOptions) *PubTrack {
+	return p.publishCamera(av1Capability, o, 640, 360)
 }
 
 func (p *Publisher) publishCamera(c webrtc.RTPCodecCapability, o TrackOptions, width, height int) *PubTrack {
@@ -701,14 +709,16 @@ func nextKeyFrame(frames []schedFrame, i int) int {
 }
 
 // tag writes the frame tag v into payload, packet j of its frame.
-// TagH264Frame and TagVP9Frame choose the packets to tag themselves, which
-// need not be the first.
+// TagH264Frame, TagVP9Frame and TagAV1Frame choose the packets to tag
+// themselves, which need not be the first.
 func (tr *PubTrack) tag(payload []byte, j int, key bool, v uint32) {
 	switch {
 	case tr.codec == corpus.CodecH264:
 		corpus.TagH264Frame(payload, v)
 	case tr.codec == corpus.CodecVP9:
 		corpus.TagVP9Frame(payload, v)
+	case tr.codec == corpus.CodecAV1:
+		corpus.TagAV1Frame(payload, v)
 	case j == 0:
 		corpus.TagFrame(payload, tr.Kind, key, v)
 	}
@@ -846,6 +856,8 @@ func templateKeyFrame(t *testing.T, codec corpus.Codec, frames []schedFrame, wid
 		g, err = corpus.GenerateH264(corpus.H264Options{FPS: 1, Frames: 1, Width: width, Height: height})
 	case corpus.CodecVP9:
 		g, err = corpus.GenerateVP9(corpus.VP9Options{FPS: 1, Frames: 1, Width: width, Height: height})
+	case corpus.CodecAV1:
+		g, err = corpus.GenerateAV1(corpus.AV1Options{FPS: 1, Frames: 1, Width: width, Height: height})
 	default:
 		require.FailNow(t, "no key frame generator", "codec %q", codec)
 	}
@@ -866,6 +878,8 @@ func keyFrameStart(t *testing.T, codec corpus.Codec) func([]byte) bool {
 		return lkcodec.IsH264KeyFrame
 	case corpus.CodecVP9:
 		return func(p []byte) bool { return lkcodec.IsVP9KeyFrame(nil, p) }
+	case corpus.CodecAV1:
+		return lkcodec.IsAV1KeyFrame
 	case corpus.CodecOpus:
 		return func([]byte) bool { return false }
 	default:

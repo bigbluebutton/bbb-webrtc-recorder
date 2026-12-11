@@ -303,4 +303,14 @@ func TestScheduleFramesFindsKeyFrames(t *testing.T) {
 		require.Len(t, frames, 3)
 		assert.Equal(t, []bool{true, false, true}, []bool{frames[0].key, frames[1].key, frames[2].key}, "%d layers", layers)
 	}
+
+	// So are the upper layers of an AV1 key unit.
+	for _, layers := range []int{1, 3} {
+		a, err := corpus.GenerateAV1(corpus.AV1Options{FPS: 1, Frames: 3, KeyInterval: 2, SpatialLayers: layers})
+		require.NoError(t, err)
+
+		frames := scheduleFrames(a.Records, keyFrameStart(t, corpus.CodecAV1))
+		require.Len(t, frames, 3)
+		assert.Equal(t, []bool{true, false, true}, []bool{frames[0].key, frames[1].key, frames[2].key}, "%d layers", layers)
+	}
 }
