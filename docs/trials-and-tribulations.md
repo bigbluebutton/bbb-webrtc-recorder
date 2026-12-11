@@ -397,3 +397,151 @@ Sample loss, key-frame requests, codec changes and timestamps work as for
 - **Two key pictures one RTP tick apart.** LiveKit can send them at a simulcast
   layer switch. Both are written, with the same timestamp in the file.
 - **mediasoup.** Only the LiveKit adapter records VP9.
+
+## AV1 video (LiveKit)
+
+### What goes wrong
+
+AV1 groups the frames of one moment in a temporal unit. With SVC, a unit holds
+one frame per spatial layer. A unit can also hold a hidden frame, which a later
+unit shows with no new image data (`show_existing_frame`).
+
+A unit is a list of OBUs (open bitstream units): sequence headers, frames and a
+few others. RTP packets usually leave out the size of each OBU, and a large OBU
+is split over several packets. The last packet of a unit has the marker bit set.
+A file needs the OBUs whole, each with its size.
+
+After a missing packet, the pictures are broken until the next key unit. A key
+unit starts with a sequence header and a key frame.
+
+LiveKit and Chrome add cases of their own:
+
+- **The layers sent.** LiveKit picks a size for each subscriber. With the
+  dependency descriptor (see [VP9](#vp9-video-livekit)), it forwards only the
+  layers needed for that size. Without it, it forwards every layer.
+- **A missing top layer.** The sequence header lists every spatial layer the
+  camera may send. Chrome stops sending the largest ones at a low bitrate, and
+  LiveKit can forward a smaller one.
+- **New sequence headers.** Each simulcast layer of a camera has its own
+  sequence header, with its own size. A layer switch or a resized screen share
+  changes the header in the middle of a recording.
+- **Cut units.** At a layer switch, the jitter buffer can release an incomplete
+  unit and a key unit together, in one sample (the packets it releases at once).
+  A screen share can do so with no switch. No packet looks lost. The only sign
+  is that the first unit has no marker bit, or ends inside an OBU.
+
+### What the recorder does
+
+Sample loss, broken frames inside a sample, key-frame requests, codec changes
+and timestamps work as for [H.264](#h264-video-livekit), applied to whole
+temporal units.
+
+- **Temporal units.** A sample is split into units by RTP timestamp. A unit
+  that ends without the marker bit, or inside a split OBU, is lost.
+- **One block per unit.** The block holds the unit's OBUs in order, each with
+  its size (`obu_size`), and all the layers that arrived. Nothing is hidden or
+  rewritten: an AV1 decoder picks the layer to show. "A unit in two blocks",
+  below, is the exception.
+- **OBUs left out.** Temporal delimiters, padding, tile lists, redundant frame
+  headers, and the OBU and metadata types that AV1 reserves.
+- **Key units.** A block is a key frame if the unit's first frame is a shown
+  key frame of the base temporal layer (`temporal_id` 0). The unit must also
+  hold a sequence header before that frame. Any other unit is written as a
+  delta frame, even with a hidden key frame.
+- **Refused units.** A unit counts as lost if it does not parse, breaks an AV1
+  rule that the recorder checks, or has:
+  - a profile other than 0 (8-bit or 10-bit, 4:2:0 or monochrome);
+  - a size under 16 pixels per side, or over the width or height limit in the
+    README's [Codecs and file formats](../README.md#codecs-and-file-formats),
+    which are those of AV1 levels 6.0 to 6.3;
+  - a frame over that table's pixel limit;
+  - a frame larger than its sequence header's maximum;
+  - an operating point with only temporal or only spatial layers, which dav1d,
+    ffmpeg's default AV1 decoder, refuses;
+  - a tile group that does not follow the frame header OBU of its frame, or
+    another tile group of that frame. A frame OBU holds all the tiles of its
+    frame, and a `show_existing_frame` header has none;
+  - more than 36 frames, 4096 OBUs or 10 MiB. These are limits of the recorder,
+    not of AV1.
+- **AV1 rules not checked.** For example, the recorder writes streams with
+  these, which AV1 forbids but dav1d plays:
+  - a zero `num_units_in_display_tick`, `time_scale` or
+    `num_units_in_decoding_tick`;
+  - a repeated `operating_point_idc`;
+  - an identity matrix without 4:4:4;
+  - frame ids over 16 bits;
+  - an intra-only frame that replaces every reference.
+- **File and track header.** The file is WebM, or Matroska if the session needs
+  it for H.264. The `CodecPrivate` is an `av1C` record, AV1's decoder settings,
+  with the first key unit's sequence header. The track's size is that header's
+  maximum. Later sequence headers stay in their blocks.
+
+### Where to look
+
+- **Log:** `First video/av1 key frame: timestamp=..., WxH` once per recording,
+  with the track's size.
+- **Log, refused units:** `Discarding malformed video/av1 frame` is a unit that
+  does not parse, breaks an AV1 rule or has an operating point that dav1d
+  refuses. `Discarding invalid video/av1 frame` is one the recorder does not
+  write, for its pixel format, a size outside the recorder's limits, or too
+  many frames or OBUs.
+- **Log, other units:** `Discarding video/av1 frame: ...`, at debug level, is a
+  cut unit or a sequence gap. If the message ends in `the limit is N`, the unit
+  was over 10 MiB, and the first such message is logged at warn level.
+- **Stats file, metrics and discarded frames:** as for H.264. A temporal unit
+  counts as one frame. `keyframeCount` counts key units.
+- **Layers in a file:** with ffmpeg, `-c:v libdav1d -alllayers 1` before `-i`
+  decodes every layer as a picture of its own.
+- **Replay corpus:** the `av1-*` seeds in
+  `internal/webrtc/livekit/testdata/corpus/README.md`. The `av1-chrome-*` ones
+  are cut from real sessions. `av1-svc-missing-top`, `av1-new-sequence-header`
+  and `av1-layer-switch` cover the cases above.
+- **E2E:** the `TestAV1*` and `TestBrowserAV1*` scenarios in `tests/e2e`.
+  `TestAV1ClipDecodes` records a libaom clip with hidden frames, and
+  `TestBrowserAV1Camera` Chrome's SVC.
+- **Code:** `av1.go`, `av1_obu.go`, `av1_sequence.go`, `av1_header.go` and
+  `frames.go` in `internal/webrtc/recorder`.
+
+### Known limits
+
+- **Publish options.** AV1 requires `scalabilityMode: 'L1T3'`. See "Codecs and
+  file formats" in the README.
+- **Track size.** Later key units can be larger than the size in the track
+  header: with `L1T3`, a 640x480 camera can start at 448x336. The Matroska
+  mapping for AV1 asks for one size and one sequence header per track, and here
+  both can change. ffmpeg, which BBB's processing uses, plays such a file. Other
+  tools may not.
+- **A track larger than its pictures.** The track header can state a size far
+  above its pictures. The README's
+  [Codecs and file formats](../README.md#codecs-and-file-formats) says when,
+  and what ffprobe reports for such a track.
+- **What a publisher must send.** Browsers do all of this. Another publisher
+  must too:
+  - set the marker bit on the last packet of each temporal unit, and no other;
+  - start each key unit with one packet that LiveKit sees as a key frame.
+    Otherwise LiveKit may forward nothing. After a loss, the recorder also asks
+    for key frames until such a packet comes. The packet has:
+    - the sequence header as its first OBU, with no temporal delimiter or
+      metadata before it;
+    - the start of the key frame, with no `obu_size` on that OBU;
+    - an AV1 RTP aggregation header with Z = 0, N = 1 and W = 2 or 3;
+  - show its key frames. Recording starts only at a shown key frame, so a stream
+    whose key frames are all hidden gives no file. Some libaom settings make
+    such streams.
+- **Super-resolution.** Frames coded narrower, which the decoder scales up, are
+  not fully checked. One that takes its size from an earlier frame is written
+  even if it is narrower than AV1 allows. Chrome does not use super-resolution.
+- **Two key units a few RTP ticks apart.** LiveKit can send them at a simulcast
+  layer switch, as it does for [VP9](#vp9-video-livekit). Both are written, and
+  the two blocks can have the same timestamp in the file.
+- **A unit in two blocks.** With the dependency descriptor, LiveKit can set the
+  marker bit inside a key unit when it adds a spatial layer back. The recorder
+  then writes the unit as two blocks with the same timestamp, and logs
+  `Duplicate frame detected`. This was not seen in tests with Chrome's AV1.
+- **SVC and packet loss.** AV1 has [VP9](#vp9-video-livekit)'s limit: the holes
+  in the sequence numbers are at packets of layers that LiveKit does not
+  forward. With `L1T3`, a stream has one spatial layer, so LiveKit drops none.
+- **Short mutes and outages.** AV1 has [VP9](#vp9-video-livekit)'s limits on
+  both, which come from LiveKit. In tests with Chrome's AV1, the picture stood
+  still where VP9's would be damaged.
+- **mediasoup.** Only the LiveKit adapter records AV1.
