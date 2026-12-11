@@ -250,6 +250,13 @@ func (p *Publisher) PublishVP9Simulcast(name string, layers ...TrackOptions) []*
 	return p.publishSimulcast(vp9Capability, name, layers)
 }
 
+// PublishAV1Simulcast is PublishVP8Simulcast for AV1 layers.
+func (p *Publisher) PublishAV1Simulcast(name string, layers ...TrackOptions) []*PubTrack {
+	p.t.Helper()
+
+	return p.publishSimulcast(av1Capability, name, layers)
+}
+
 func (p *Publisher) publishSimulcast(c webrtc.RTPCodecCapability, name string, layers []TrackOptions) []*PubTrack {
 	t := p.t
 	t.Helper()

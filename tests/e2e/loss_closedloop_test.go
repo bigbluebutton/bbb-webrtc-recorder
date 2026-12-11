@@ -141,6 +141,12 @@ func runLoss(t *testing.T, sc lossScenario) *lossRun {
 			FPS: sc.fps, Duration: lossScheduleLen, KeyPackets: sc.keyPackets,
 			DeltaPackets: lossDeltaPackets, SpreadUs: lossDeltaSpreadUs,
 		})
+	case corpus.CodecAV1:
+		publish, codec = pub.PublishAV1, oracle.CodecAV1
+		opts.Schedule, err = corpus.GenerateAV1(corpus.AV1Options{
+			FPS: sc.fps, Duration: lossScheduleLen, KeyPackets: sc.keyPackets,
+			DeltaPackets: lossDeltaPackets, SpreadUs: lossDeltaSpreadUs,
+		})
 	case "", corpus.CodecVP8:
 		opts.Schedule, err = corpus.GenerateVP8(corpus.VP8Options{
 			FPS: sc.fps, Duration: lossScheduleLen, KeyPackets: sc.keyPackets,

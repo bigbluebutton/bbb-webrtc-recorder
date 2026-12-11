@@ -46,8 +46,8 @@ func TestH264SimulcastMediaTimestampsPlaceEachFrame(t *testing.T) {
 }
 
 // checkSimulcastTrack checks r's camera file with the oracle's checks of its
-// codec, H.264 or VP9.
-func checkSimulcastTrack(t *testing.T, r *simulcastRun) {
+// codec, H.264, VP9 or AV1, and returns what it read.
+func checkSimulcastTrack(t *testing.T, r *simulcastRun) *Output {
 	t.Helper()
 
 	out := ReadOutput(t, r.Rec, r.Cam.SID)
@@ -57,4 +57,6 @@ func checkSimulcastTrack(t *testing.T, r *simulcastRun) {
 
 	checkTrackCodec(t, r.Cam.codec, webm)
 	assert.NoError(t, webm.CheckMonotonic())
+
+	return out
 }
