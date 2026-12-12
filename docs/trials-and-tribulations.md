@@ -223,11 +223,13 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
   message has that word, and a `too_large` frame's message gives the size
   limit.
 - **Not counted:** frames dropped for lost packets, frames skipped until the
-  next key frame, and VP8 frames when `recorder.useCustomSampler` is off. A
-  VP8 packet the default assembler cannot read is not counted while the
-  recording waits for a key frame. Malformed or cut H.264 units, and units
-  lost to a sequence gap, count once when they are next to each other in one
-  sample.
+  next key frame, and VP8 frames when `recorder.useCustomSampler` is off. The
+  end of an H.264 key frame or VP9 picture that lost its first packets can
+  count, as `routine`. A VP8 packet the default assembler cannot read is not
+  counted while the recording waits for a key frame.
+- **Counted once:** lost units next to each other in one sample. These are
+  H.264 units that are malformed, cut or hit by a sequence gap, and VP9
+  pictures that are malformed, cut or refused.
 - **Replay corpus:** the `h264-*` seeds in
   `internal/webrtc/livekit/testdata/corpus/README.md`. `h264-layer-switch`,
   `h264-simulcast-orphan-sps`, `h264-blank-close`,
