@@ -2,6 +2,7 @@ package recorder
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,8 +21,8 @@ import (
 )
 
 // frameTestCodec is a test codec with frames of its own, one per RTP
-// timestamp. A payload starting with 'K' makes a key frame, and one with
-// 'X' is malformed.
+// timestamp. A payload starting with 'K' makes a key frame, one with 'X' is
+// malformed, and one with 'L' is refused over the size limit.
 var frameTestCodec = &Codec{
 	MimeType:        "video/x-test",
 	Video:           true,
@@ -29,7 +30,7 @@ var frameTestCodec = &Codec{
 	MatroskaID:      "V_TEST",
 	NewDepacketizer: func() rtp.Depacketizer { return &codecs.VP8Packet{} },
 	KeyFrameStart:   func(p *rtp.Packet) bool { return len(p.Payload) > 0 && p.Payload[0] == 'K' },
-	frames:          frameTestFrames,
+	newFrames:       stateless(frameTestFrames),
 }
 
 const (
@@ -45,6 +46,13 @@ func frameTestFrames(packets []*rtp.Packet) ([]videoFrame, error) {
 	for _, p := range packets {
 		if p.Payload[0] == 'X' {
 			frames, err = append(frames, videoFrame{lost: true, err: errMalformedTestFrame}), errMalformedTestFrame
+
+			continue
+		}
+
+		if p.Payload[0] == 'L' {
+			tooLarge := fmt.Errorf("test payload %w", errFrameTooLarge)
+			frames, err = append(frames, videoFrame{lost: true, err: tooLarge}), tooLarge
 
 			continue
 		}
@@ -414,6 +422,35 @@ func TestFrameWriterDropsAFrameOverMaxFrameSize(t *testing.T) {
 	})
 }
 
+// A frames function can refuse a frame over the size limit. The writer
+// counts it as too large and warns once, as for a frame it drops for size.
+func TestFrameWriterCountsAFrameRefusedOverTheSizeLimitAsTooLarge(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec, req := newFrameRecorder(t)
+		big := "K" + strings.Repeat("0", rec.maxFrameSize)
+
+		rec.PushVideoSample(frameSample(false, 1, 0, "K0"))
+		logged := warnings(func() {
+			rec.PushVideoSample(frameSample(true, 2, 3000, "L1"))
+			// D2 may reference the frame refused.
+			rec.PushVideoSample(frameSample(true, 3, 6000, "D2"))
+			rec.PushVideoSample(frameSample(true, 4, 9000, "L3"))
+			rec.PushVideoSample(frameSample(true, 5, 12000, big))
+		})
+		rec.PushVideoSample(frameSample(true, 6, 15000, "K5"))
+		rec.Close()
+
+		var pts []int64
+		for _, b := range readVideoBlocks(t, rec.GetFilePath()) {
+			pts = append(pts, b.pts)
+		}
+		assert.Equal(t, []int64{0, 166}, pts)
+		assert.Equal(t, 1, req.count())
+		assert.Equal(t, map[string]int{"too_large": 3}, rec.GetStats().Video.DiscardedFrames)
+		assert.Equal(t, []string{"Discarding video/x-test frame: test payload too large: the limit is 10485760"}, logged)
+	})
+}
+
 func TestFrameWriterWarnsOnceOfEachKindOfBadFrame(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rec, _ := newFrameRecorder(t)
@@ -421,12 +458,13 @@ func TestFrameWriterWarnsOnceOfEachKindOfBadFrame(t *testing.T) {
 
 		logged := warnings(func() {
 			for i := range uint32(2) {
-				seq, ts := uint16(2+5*i), 9000*(i+1)
+				seq, ts := uint16(2+6*i), 9000*(i+1)
 				rec.PushVideoSample(frameSample(true, seq, ts, "K"))
 				rec.PushVideoSample(frameSample(true, seq+1, ts+1, "K"))
 				rec.PushVideoSample(frameSample(true, seq+2, ts-3000, "D"))
 				rec.PushVideoSample(frameSample(true, seq+3, ts, "X"))
-				rec.PushVideoSample(frameSample(true, seq+4, ts-2000, "K"))
+				rec.PushVideoSample(frameSample(true, seq+4, ts, "L"))
+				rec.PushVideoSample(frameSample(true, seq+5, ts-2000, "K"))
 			}
 		})
 		rec.Close()
@@ -435,6 +473,7 @@ func TestFrameWriterWarnsOnceOfEachKindOfBadFrame(t *testing.T) {
 			"Duplicate frame detected: pts=100, ts=9001",
 			"Skipping video frame whose timestamp goes back",
 			"Discarding malformed video/x-test frame: malformed test frame",
+			"Discarding video/x-test frame: test payload too large: the limit is 10485760",
 			"Video timestamps restart at a key frame",
 		}, logged)
 	})
@@ -528,6 +567,88 @@ func TestPushVideoSampleWhileTheCodecChanges(t *testing.T) {
 		}
 	})
 	wg.Wait()
+}
+
+// headerTestCodec is frameTestCodec with state: a key frame needs an 'H'
+// payload before it, read by the same frames function. 'H' makes no frame.
+var headerTestCodec = &Codec{
+	MimeType:        "video/x-test-header",
+	Video:           true,
+	ClockRate:       90000,
+	MatroskaID:      "V_TEST",
+	NewDepacketizer: func() rtp.Depacketizer { return &codecs.VP8Packet{} },
+	KeyFrameStart:   func(p *rtp.Packet) bool { return len(p.Payload) > 0 && p.Payload[0] == 'K' },
+	newFrames: func() framesFunc {
+		var header bool
+
+		return func(packets []*rtp.Packet) ([]videoFrame, error) {
+			var kept []*rtp.Packet
+			for _, p := range packets {
+				switch {
+				case p.Payload[0] == 'H':
+					header = true
+				case p.Payload[0] == 'K' && !header:
+					return []videoFrame{{lost: true, err: errMalformedTestFrame}}, errMalformedTestFrame
+				default:
+					kept = append(kept, p)
+				}
+			}
+
+			return frameTestFrames(kept)
+		}
+	},
+}
+
+func TestFrameWriterStartsANewFramesFunctionWhereDecodingRestarts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec, _ := newFrameRecorder(t)
+		require.NoError(t, rec.SetVideoCodec(headerTestCodec))
+
+		// A codec change before the file opens: the header read before it
+		// is gone.
+		rec.PushVideoSample(frameSample(false, 1, 0, "H"))
+		require.NoError(t, rec.SetVideoCodec(CodecVP8))
+		require.NoError(t, rec.SetVideoCodec(headerTestCodec))
+		rec.PushVideoSample(frameSample(true, 2, 3000, "K1"))
+		assert.NoFileExists(t, rec.GetFilePath())
+
+		// Samples that follow share the header.
+		rec.PushVideoSample(frameSample(true, 3, 6000, "H"))
+		rec.PushVideoSample(frameSample(true, 4, 9000, "K3"))
+		rec.PushVideoSample(frameSample(true, 5, 12000, "D4"))
+		// Packet 6 was lost: the header may have changed in it.
+		rec.PushVideoSample(frameSample(false, 7, 18000, "K6"))
+		rec.PushVideoSample(frameSample(true, 8, 21000, "H"))
+		rec.PushVideoSample(frameSample(true, 9, 24000, "K8"))
+		rec.Close()
+
+		assert.Equal(t, []writtenBlock{
+			{true, 0, "K3"}, {false, 33, "D4"}, {true, 166, "K8"},
+		}, readVideoBlocks(t, rec.GetFilePath()))
+		assert.Equal(t, map[string]int{"malformed": 2}, rec.GetStats().Video.DiscardedFrames)
+	})
+}
+
+func TestFrameWriterKeepsAFramesFunctionPerRecording(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, _ := newFrameRecorder(t)
+		require.NoError(t, a.SetVideoCodec(headerTestCodec))
+		b, _ := newFrameRecorder(t)
+		require.NoError(t, b.SetVideoCodec(headerTestCodec))
+
+		a.PushVideoSample(frameSample(false, 1, 0, "H"))
+		b.PushVideoSample(frameSample(false, 1, 0, "K0"))
+		b.PushVideoSample(frameSample(true, 2, 3000, "H"))
+		a.PushVideoSample(frameSample(true, 2, 3000, "K1"))
+		b.PushVideoSample(frameSample(true, 3, 6000, "K2"))
+		a.Close()
+		b.Close()
+
+		assert.Equal(t, []writtenBlock{{true, 0, "K1"}}, readVideoBlocks(t, a.GetFilePath()))
+		assert.Equal(t, []writtenBlock{{true, 0, "K2"}}, readVideoBlocks(t, b.GetFilePath()))
+		assert.Empty(t, a.GetStats().Video.DiscardedFrames)
+		assert.Equal(t, map[string]int{"malformed": 1}, b.GetStats().Video.DiscardedFrames)
+	})
 }
 
 func TestPushVideoSampleOfAPerPacketCodecPushesItsPackets(t *testing.T) {

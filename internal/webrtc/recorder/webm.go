@@ -28,6 +28,12 @@ const (
 	// The samplebuilder subtracts timestamps unsigned, so an Opus frame
 	// whose timestamp goes back comes out this long or longer.
 	audioStepBack = time.Duration(1<<31) * time.Second / opusSampleRate
+
+	// maxVideoFrameSize is the largest video frame the recorder writes. It
+	// limits the memory a frame takes. It is far above any camera or
+	// screen-share frame, so it only drops a broken one. The samplebuilder
+	// VP8 assembler does not check it.
+	maxVideoFrameSize = 10 << 20
 )
 
 type SequenceTracker struct {
@@ -50,6 +56,9 @@ type WebmRecorder struct {
 	videoCodec *Codec
 	format     Format
 	base       string
+	// videoFrames is the video track's frames function, nil for a codec
+	// that takes packets one at a time.
+	videoFrames framesFunc
 
 	// State tracking
 	hasAudio      bool
@@ -151,10 +160,8 @@ func NewWebmRecorder(
 		audioSeqTracker:       &SequenceTracker{expectedNextSeq: 0, kind: "audio"},
 		lastKeyFrameTime:      time.Now(),
 		// TODO Make this configurable or remove the timeout altogether - prlanzarin
-		frameTimeout: time.Millisecond * 2000,
-		// Far above any camera or screen-share frame, so it only drops a
-		// broken one. The samplebuilder VP8 assembler does not check it.
-		maxFrameSize:  10 * 1024 * 1024,
+		frameTimeout:  time.Millisecond * 2000,
+		maxFrameSize:  maxVideoFrameSize,
 		skipSignaled:  false,
 		hasAudio:      false,
 		hasVideo:      false,
@@ -287,7 +294,7 @@ func (r *WebmRecorder) pushVideoAt(p *rtp.Packet, at time.Time, afterPadding boo
 
 	r.m.Lock()
 	codec := r.videoCodec
-	warn := codec.frames != nil && !r.warnedPerPacket
+	warn := codec.TakesSamples() && !r.warnedPerPacket
 	r.warnedPerPacket = r.warnedPerPacket || warn
 	r.m.Unlock()
 
@@ -296,7 +303,7 @@ func (r *WebmRecorder) pushVideoAt(p *rtp.Packet, at time.Time, afterPadding boo
 			Warnf("Dropping %s packets pushed one at a time: the codec takes samples", codec.MimeType)
 	}
 
-	if codec.frames != nil {
+	if codec.TakesSamples() {
 		return
 	}
 

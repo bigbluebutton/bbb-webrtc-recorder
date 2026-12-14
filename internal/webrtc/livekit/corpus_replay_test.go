@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -52,7 +53,7 @@ type webmExpect struct {
 	Monotonic      bool `json:"monotonic"`
 	MinVideoFrames int  `json:"minVideoFrames,omitempty"`
 	MinAudioFrames int  `json:"minAudioFrames,omitempty"`
-	MinKeyframes   int  `json:"minKeyframes,omitempty"` // by the VP8 payload bit, an H.264 IDR, or a VP9 block's first frame
+	MinKeyframes   int  `json:"minKeyframes,omitempty"` // by the VP8 payload bit, an H.264 IDR, or a VP9 or AV1 block's first frame
 	// MaxAudioLagMs bounds the Opus frames' lag behind their read times
 	// (oracle.TimelineLag) by magnitude, MaxFinalAudioLagMs the last frame's.
 	MaxAudioLagMs      *float64 `json:"maxAudioLagMs,omitempty"`
@@ -88,6 +89,9 @@ type checks struct {
 	// MediaStartUs is the media span's start, in µs on the trace's atUs
 	// timeline, for a seed whose start is not the ideal one.
 	MediaStartUs *float64 `json:"mediaStartUs,omitempty"`
+	// DiscardedFrames counts the video frames the recorder discards, by
+	// reason (types.DiscardReasons). An empty object asks for none.
+	DiscardedFrames map[string]int `json:"discardedFrames,omitempty"`
 }
 
 type expectation struct {
@@ -149,6 +153,10 @@ func (e *checks) violations(r replayResult) []string {
 		add(fmt.Sprintf("packetsLost = %d, want >= %d", r.packetsLost, *e.PacketsLostMin))
 	}
 
+	if e.DiscardedFrames != nil && !maps.Equal(r.discarded, e.DiscardedFrames) {
+		add(fmt.Sprintf("discardedFrames = %v, want %v", r.discarded, e.DiscardedFrames))
+	}
+
 	if e.Webm != nil {
 		v = append(v, e.Webm.violations(r)...)
 	}
@@ -190,7 +198,7 @@ func (e *webmExpect) violations(r replayResult) []string {
 	videoTrack := replayedVideo(r.webm)
 	video, keys, audio := 0, 0, 0
 	if tr := videoTrack; tr != nil {
-		video, keys = tr.Blocks, tr.VP8Keyframes+tr.H264Keyframes+tr.VP9Keyframes
+		video, keys = tr.Blocks, tr.VP8Keyframes+tr.H264Keyframes+tr.VP9Keyframes+tr.AV1Keyframes
 	}
 	if tr := r.webm.Track(oracle.CodecOpus); tr != nil {
 		audio = tr.Blocks
@@ -257,7 +265,7 @@ func (e *webmExpect) violations(r replayResult) []string {
 
 // replayedVideo is the video track of a replayed file, or nil.
 func replayedVideo(s *oracle.Summary) *oracle.Track {
-	for _, c := range []string{oracle.CodecVP8, oracle.CodecH264, oracle.CodecVP9} {
+	for _, c := range []string{oracle.CodecVP8, oracle.CodecH264, oracle.CodecVP9, oracle.CodecAV1} {
 		if tr := s.Track(c); tr != nil {
 			return tr
 		}
@@ -342,6 +350,11 @@ func fileViolations(t *testing.T, r replayResult, traces []*corpus.Trace) []stri
 			v = append(v, err.Error())
 		}
 	}
+	if tr := r.webm.Track(oracle.CodecAV1); tr != nil {
+		if err := tr.CheckAV1(); err != nil {
+			v = append(v, err.Error())
+		}
+	}
 	if r.blocksErr != nil {
 		v = append(v, r.blocksErr.Error())
 	}
@@ -380,6 +393,8 @@ func traceInfo(t *testing.T, i int, tr *corpus.Trace) (trackInfo, uint32) {
 		info.kind, info.mime, info.source, info.pubMime = TrackKindVideo, MimeTypeH264, "camera", "video/H264"
 	case corpus.CodecVP9:
 		info.kind, info.mime, info.source, info.pubMime = TrackKindVideo, MimeTypeVP9, "camera", "video/VP9"
+	case corpus.CodecAV1:
+		info.kind, info.mime, info.source, info.pubMime = TrackKindVideo, MimeTypeAV1, "camera", "video/AV1"
 	default:
 		require.Failf(t, "unsupported codec", "%q", tr.Header.Codec)
 	}
@@ -402,6 +417,8 @@ func videoCodecOf(t *testing.T, traces []*corpus.Trace) string {
 			return oracle.CodecH264
 		case corpus.CodecVP9:
 			return oracle.CodecVP9
+		case corpus.CodecAV1:
+			return oracle.CodecAV1
 		case corpus.CodecOpus:
 		default:
 			require.Failf(t, "unsupported codec", "%q", tr.Header.Codec)
@@ -438,12 +455,22 @@ func tagVP9Frames(reads []trackRead) {
 	}
 }
 
+// tagAV1Frames is tagH264Frames for AV1. It tags each frame and frame header
+// OBU of a temporal unit (corpus.TagAV1Frame).
+func tagAV1Frames(reads []trackRead) {
+	for _, read := range reads {
+		if p := read.pkt; p != nil && !p.Padding {
+			corpus.TagAV1Frame(p.Payload, p.Timestamp)
+		}
+	}
+}
+
 // fillPayloads fills each payload of reads past the prefix that its record
-// in tr keeps. Zeros would hide a writer that drops, repeats or zeroes part
-// of a frame. The bytes come from the sequence number and the offset, so an
-// RTX or duplicate copy gets the original's. They never read as a frame tag
-// or as a VP9 superframe index.
-func fillPayloads(tr *corpus.Trace, reads []trackRead) {
+// in tr keeps and the skip bytes after it, which stay zero. Zeros would hide
+// a writer that drops, repeats or zeroes part of a frame. The bytes come from
+// the sequence number and the offset, so an RTX or duplicate copy gets the
+// original's. They never read as a frame tag or as a VP9 superframe index.
+func fillPayloads(tr *corpus.Trace, reads []trackRead, skip int) {
 	i := 0
 	for _, rec := range tr.Records {
 		if rec.IsEvent() {
@@ -451,7 +478,7 @@ func fillPayloads(tr *corpus.Trace, reads []trackRead) {
 		}
 
 		if p := reads[i].pkt; p != nil && !p.Padding {
-			for k := len(rec.Pay); k < len(p.Payload); k++ {
+			for k := len(rec.Pay) + skip; k < len(p.Payload); k++ {
 				p.Payload[k] = 0x80 | byte(int(p.SequenceNumber)*7+k)
 			}
 		}
@@ -460,7 +487,7 @@ func fillPayloads(tr *corpus.Trace, reads []trackRead) {
 }
 
 // asRead is tr with each payload as reads hold it, filled and tagged, for
-// oracle.CheckH264Blocks and oracle.CheckVP9Blocks.
+// oracle.CheckH264Blocks, oracle.CheckVP9Blocks and oracle.CheckAV1Blocks.
 func asRead(tr *corpus.Trace, reads []trackRead) *corpus.Trace {
 	out := &corpus.Trace{Header: tr.Header}
 	i := 0
@@ -564,13 +591,21 @@ func replayTracesWith(t *testing.T, cfg config.LiveKit, traces []*corpus.Trace) 
 			tagVP8Frames(reads)
 			video = append(video, i)
 		case corpus.CodecH264:
-			fillPayloads(tr, reads)
+			fillPayloads(tr, reads, 0)
 			tagH264Frames(reads)
 			videoRead = asRead(tr, reads)
 			video = append(video, i)
 		case corpus.CodecVP9:
-			fillPayloads(tr, reads)
+			fillPayloads(tr, reads, 0)
 			tagVP9Frames(reads)
+			videoRead = asRead(tr, reads)
+			video = append(video, i)
+		case corpus.CodecAV1:
+			// GenerateAV1 trims the zeros that end a payload, and those can be
+			// in an extension header or a frame header. They reach at most
+			// AV1TagSkip bytes past what the record keeps.
+			fillPayloads(tr, reads, corpus.AV1TagSkip)
+			tagAV1Frames(reads)
 			videoRead = asRead(tr, reads)
 			video = append(video, i)
 		case corpus.CodecOpus:
@@ -611,6 +646,8 @@ func replayTracesWith(t *testing.T, cfg config.LiveKit, traces []*corpus.Trace) 
 				r.blocksErr = oracle.CheckH264Blocks(tr, videoRead)
 			case oracle.CodecVP9:
 				r.blocksErr = oracle.CheckVP9Blocks(tr, videoRead)
+			case oracle.CodecAV1:
+				r.blocksErr = oracle.CheckAV1Blocks(tr, videoRead)
 			}
 		}
 	}
@@ -637,11 +674,11 @@ func (r replayResult) String() string {
 					c, tr.Blocks, tr.VP8Keyframes, tr.KeyBlocks, tr.DuplicatePTS, tr.Monotonic, tr.MaxGapMs))
 			}
 		}
-		for _, c := range []string{oracle.CodecH264, oracle.CodecVP9} {
+		for _, c := range []string{oracle.CodecH264, oracle.CodecVP9, oracle.CodecAV1} {
 			if tr := r.webm.Track(c); tr != nil {
 				parts = append(parts, fmt.Sprintf("%s{%dx%d blocks=%d key=%d keyBlocks=%d dup=%v mono=%v maxGap=%d errors=%d}",
-					c, tr.Width, tr.Height, tr.Blocks, tr.H264Keyframes+tr.VP9Keyframes, tr.KeyBlocks, tr.DuplicatePTS, tr.Monotonic,
-					tr.MaxGapMs, len(tr.H264Errors)+len(tr.VP9Errors)))
+					c, tr.Width, tr.Height, tr.Blocks, tr.H264Keyframes+tr.VP9Keyframes+tr.AV1Keyframes, tr.KeyBlocks, tr.DuplicatePTS,
+					tr.Monotonic, tr.MaxGapMs, len(tr.H264Errors)+len(tr.VP9Errors)+len(tr.AV1Errors)))
 			}
 		}
 		webm = strings.Join(parts, " ")
@@ -657,9 +694,9 @@ func (r replayResult) String() string {
 			p.IdealStartUs)
 	}
 
-	return fmt.Sprintf("buffer=%d%s writer=%d%s frames v=%d a=%d packets=%d lost=%d dropped=%d webm=%s",
+	return fmt.Sprintf("buffer=%d%s writer=%d%s frames v=%d a=%d packets=%d lost=%d dropped=%d discarded=%v webm=%s",
 		len(r.bufferRequests), reqs(r.bufferRequests), len(r.writerRequests), reqs(r.writerRequests),
-		r.videoFrames, r.audioFrames, r.packets, r.packetsLost, r.packetsDropped, webm)
+		r.videoFrames, r.audioFrames, r.packets, r.packetsLost, r.packetsDropped, r.discarded, webm)
 }
 
 // TestCorpusReplay plays each seed of testdata/corpus through the read loop,
@@ -873,6 +910,79 @@ func TestReplayH264PlacesAKeyFrameInOneSTAPA(t *testing.T) {
 	require.NoError(t, r.videoPlaceErr)
 	assert.Empty(t, mediaSpanViolations(r, []*corpus.Trace{tr}, nil))
 	assert.Empty(t, fileViolations(t, r, []*corpus.Trace{tr}))
+}
+
+// TestReplayAV1 replays each camera stream of av1Shapes. Unit 30 loses its
+// last packet, so the writer drops the units up to key unit 40. Every
+// block it writes names its unit.
+func TestReplayAV1(t *testing.T) {
+	for _, shape := range av1Shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			tr := av1Generate(t, shape.o)
+			next := slices.IndexFunc(tr.Records, func(r corpus.Record) bool { return r.TS == 90000+31*3000 })
+			require.Positive(t, next)
+			var err error
+			tr.Records, err = corpus.Apply(tr.Records, corpus.DropSeqs(tr.Records[next-1].Seq),
+				corpus.EOFAt(tr.Records[len(tr.Records)-1].AtUs+50000))
+			require.NoError(t, err)
+
+			var r replayResult
+			synctest.Test(t, func(t *testing.T) {
+				r = replayTraces(t, []*corpus.Trace{tr})
+			})
+			t.Logf("measured: %s", r)
+
+			require.NoError(t, r.webmErr)
+			assert.Empty(t, (&webmExpect{MinVideoFrames: 50, MinKeyframes: 3, VideoSize: &[2]int{640, 360}}).violations(r))
+			require.NoError(t, r.videoPlaceErr)
+			require.NotNil(t, r.videoPlace)
+			assert.Equal(t, 50, r.videoPlace.Placed, "units 0-29, then from key unit 40")
+			assert.Equal(t, 10, r.videoPlace.Dropped)
+			assert.Empty(t, videoPlaceViolations(r))
+			assert.Empty(t, mediaSpanViolations(r, []*corpus.Trace{tr}, nil))
+			assert.Empty(t, fileViolations(t, r, []*corpus.Trace{tr}))
+
+			vt := r.webm.Track(oracle.CodecAV1)
+			require.NotNil(t, vt)
+			vt.AV1Errors = append(vt.AV1Errors, "a bad block")
+			assert.Len(t, fileViolations(t, r, []*corpus.Trace{tr}), 1, "the file must pass CheckAV1")
+		})
+	}
+}
+
+// TestReplayAV1UnitSplitByAMarker replays a camera in two spatial layers
+// whose unit 10 has a marker on its base layer too. The track buffer releases
+// that unit as two samples, and the writer writes a block for each, both at
+// the unit's time. The second block breaks the placement and file checks of
+// TestCorpusReplay, so this cannot be a seed.
+func TestReplayAV1UnitSplitByAMarker(t *testing.T) {
+	tr := av1Generate(t, corpus.AV1Options{SpatialLayers: 2})
+	// Every layer of a unit has 2 packets.
+	base := 10*4 + 1
+	require.False(t, tr.Records[base].M)
+	require.Equal(t, tr.Records[base].TS, tr.Records[base+1].TS)
+	tr.Records[base].M = true
+	var err error
+	tr.Records, err = corpus.Apply(tr.Records, corpus.EOFAt(tr.Records[len(tr.Records)-1].AtUs+50000))
+	require.NoError(t, err)
+
+	var r replayResult
+	synctest.Test(t, func(t *testing.T) {
+		r = replayTraces(t, []*corpus.Trace{tr})
+	})
+	t.Logf("measured: %s", r)
+
+	require.NoError(t, r.webmErr)
+	assert.Equal(t, 61, r.videoFrames, "60 units, one of them in two blocks")
+	assert.Empty(t, r.requests())
+	assert.Empty(t, r.discarded)
+
+	vt := r.webm.Track(oracle.CodecAV1)
+	require.NotNil(t, vt)
+	require.NoError(t, vt.CheckAV1())
+	assert.Equal(t, []int64{333}, vt.DuplicatePTS)
+	require.ErrorContains(t, r.videoPlaceErr, "block 11 (PTS 333 ms): tags not increasing")
+	require.ErrorContains(t, r.blocksErr, "2 blocks unlike their units")
 }
 
 // TestKeyframeLoopDoesNotPersist closes the loop the corpus cannot: the

@@ -102,14 +102,16 @@ type readFrame struct {
 	TS   uint32
 	Read int64  // earliest read, µs since the trace's epoch
 	Data []byte // as the recorder writes it, or a VP9 picture's vp9PictureData
-	// Layers counts the frames of a VP9 picture, one per spatial layer.
+	// Layers counts the spatial layers with a frame in a VP9 picture or an
+	// AV1 temporal unit.
 	Layers int
 }
 
 // readFrames returns the frames of tr, a trace with whole payloads, in the
 // order of their first reads. A VP8 frame is its packets' payloads, less their
-// payload descriptors, in sequence order. A VP9 picture is one frame here. An
-// H.264 frame is its NAL units in AVCC, and an Opus frame a packet.
+// payload descriptors, in sequence order. An H.264 frame is its NAL units in
+// AVCC, and an Opus frame a packet. A VP9 picture or an AV1 temporal unit is
+// one frame here.
 func readFrames(t *testing.T, tr *corpus.Trace) []*readFrame {
 	t.Helper()
 
@@ -193,6 +195,22 @@ func readFrames(t *testing.T, tr *corpus.Trace) []*readFrame {
 			continue
 		}
 
+		if tr.Header.Codec == corpus.CodecAV1 {
+			// pion returns each OBU with an obu_size, as the recorder writes
+			// it. It keeps the start of an OBU that the unit does not end, and
+			// could join another unit's OBU to it. So each unit has its own
+			// depacketizer.
+			var d codecs.AV1Depacketizer
+			for _, p := range ps {
+				obus, err := d.Unmarshal(p.pay)
+				require.NoError(t, err)
+				f.Data = append(f.Data, obus...)
+			}
+			f.Layers = av1Layers(t, f.Data)
+
+			continue
+		}
+
 		for _, p := range ps {
 			data := p.pay
 			var err error
@@ -231,6 +249,24 @@ func vp9PictureData(frames [][]byte) []byte {
 	}
 
 	return data
+}
+
+// av1Layers counts the spatial layers with a frame in data, the OBUs of a
+// temporal unit. data is empty for a unit with no whole OBU.
+func av1Layers(t *testing.T, data []byte) int {
+	t.Helper()
+
+	obus, err := corpus.SplitAV1OBUs(data)
+	require.NoError(t, err)
+
+	layers := map[int]bool{}
+	for _, o := range obus {
+		if o.Type == corpus.AV1OBUFrame || o.Type == corpus.AV1OBUFrameHeader {
+			layers[o.SpatialID] = true
+		}
+	}
+
+	return len(layers)
 }
 
 // pairedBlock is a WebM block and the frame it holds.

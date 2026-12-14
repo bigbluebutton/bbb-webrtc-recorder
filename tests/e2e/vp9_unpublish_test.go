@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -13,11 +14,19 @@ import (
 // a tagged VP9 camera. LiveKit sends no blank frames in VP9, so every frame
 // read is one the camera sent, and must be in the file.
 func TestVP9UnpublishWritesEveryFrame(t *testing.T) {
+	checkUnpublishWritesEveryFrame(t, (*Publisher).PublishVP9, vp9Camera)
+}
+
+// checkUnpublishWritesEveryFrame checks what TestVP9UnpublishWritesEveryFrame
+// says, for the camera that publish publishes.
+func checkUnpublishWritesEveryFrame(t *testing.T, publish func(*Publisher, TrackOptions) *PubTrack,
+	camera func(*testing.T, float64, time.Duration) *corpus.Trace,
+) {
 	// The unpublish can cut the last frame short.
 	const tailFrames = 1
 
 	r := runUnpublish(t, func(pub *Publisher) *PubTrack {
-		return pub.PublishVP9(TrackOptions{Name: "camera", Schedule: vp9Camera(t, 15, 30*time.Second), TagFrames: true})
+		return publish(pub, TrackOptions{Name: "camera", Schedule: camera(t, 15, 30*time.Second), TagFrames: true})
 	})
 
 	blocks := readTaggedBlocks(t, r.Rec.Path)

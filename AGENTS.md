@@ -27,6 +27,7 @@ go build -o bbb-webrtc-recorder -gcflags=all="-N -l" ./cmd/bbb-webrtc-recorder
 # Unit tests with -race, plus the vendored media-sdk jitter copy, which is its own
 # module (go.mod `replace`) that ./... skips. CI runs the same, so a race fails the job.
 # Recorder tests that call requireFFmpeg need ffmpeg and ffprobe on PATH.
+# The AV1 decode test also needs ffmpeg's libdav1d decoder (oracle.AV1Decoder).
 # They skip without them unless FFMPEG_REQUIRED=1, which CI sets. CI runs these
 # and the e2e suite on Ubuntu 24.04. Its ffmpeg, 6.1.1, is the one BBB 4.0 and
 # 4.1 run, and the install step fails unless ffmpeg is 6.1.
@@ -45,7 +46,7 @@ Write new tests with testify (`assert`, `require`), not `testing.T.Error/Fatal/F
 - LiveKit adapter unit tests: `setupMockLK()` (`livekit_test.go`) builds an adapter without a room; an empty `&lksdk.RemoteTrackPublication{}` is enough for `GetStats`. lksdk has no public setter for TrackInfo, so `remotePub` (`codecs_test.go`) makes a publication through `Room.OnParticipantUpdate`.
 - E2E suite (`tests/e2e/`, `e2e` build tag): the recorder binary against its own `livekit-server` and `redis-server` on loopback, no Docker. `tests/e2e/README.md` has "Adding a scenario".
   - Run: `LIVEKIT_SERVER_BIN=/usr/bin/livekit-server make test-e2e`
-  - The ffmpeg checks need ffmpeg and ffprobe on PATH. They skip without them unless `E2E_FFMPEG_REQUIRED=1`, which CI sets.
+  - The ffmpeg checks need ffmpeg and ffprobe on PATH, and the AV1 ones ffmpeg's libdav1d decoder. They skip without them unless `E2E_FFMPEG_REQUIRED=1`, which CI sets.
   - The NACK scenarios (`Test*NACKRepairUnderLoss`), `TestMediaTimestampsTakeOffAStartDelay` and `TestBrowserNetemKeepsPlacement` need root and `E2E_NETEM=1`; the last also needs browser mode (README: "The browser netem scenario (root)"). Without sudo, run them inside `unshare --user --map-root-user --net --mount` with a tmpfs over `/run/netns` and `ip link set lo up`.
   - CI (`.github/workflows/e2e.yml`): PRs touching `internal/`, `cmd/`, `third_party/`, `tests/e2e/`, `go.mod`/`go.sum`, or labelled `e2e`.
   - `E2E_RECORDER_RACE=1` builds the recorder with `-race`; a race report in its log fails the test. CI runs the e2e suite with and without it.
@@ -86,9 +87,10 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 - **`internal/webrtc/utils/`** - Jitter buffer, send buffer, NACK pair generation, receive log, sequence unwrapper, connection state normalization
 - **`packaging/`** - nfpm deb (`nfpm.yml`, systemd unit, env file); ships `config/bbb-webrtc-recorder.yml` as `/etc/bbb-webrtc-recorder/bbb-webrtc-recorder.yml` (also copied by the Dockerfile), so new config defaults go in `SetDefaults()` (`internal/config/config.go`) and are mirrored in that file
 - **`internal/webrtc/recorder/webm.go`** - writer state, Opus through jech/samplebuilder, keyframe requests, stats. `vp8.go` holds both VP8 assemblers: the custom one (`recorder.useCustomSampler`, default on) and jech/samplebuilder
-- **`internal/webrtc/recorder/codec.go`** - codec registry (`CodecFor`), one `Codec` per codec the recorder writes, with whether WebM may hold it; the track buffer reads its depacketizer and key-frame test. A codec with a `frames` function takes samples. `frames.go` is the writer they share: key-frame gating, PTS from RTP ticks, opening the file once. `container.go` writes the file header and picks the DocType
+- **`internal/webrtc/recorder/codec.go`** - codec registry (`CodecFor`), one `Codec` per codec the recorder writes, with whether WebM may hold it; the track buffer reads its depacketizer and key-frame test. A codec with `newFrames` takes samples, through a frames function per recording that may keep state. `frames.go` is the writer they share: key-frame gating, PTS from RTP ticks, opening the file once. `container.go` writes the file header and picks the DocType
 - **`internal/webrtc/recorder/h264.go`**, **`h264_sps.go`** - H.264 access units from a sample (single NAL, STAP-A, FU-A), written as AVCC with SPS and PPS in band. Also the key-frame rule (an IDR with its own SPS and PPS, at least 16x16), the SPS size parser and the avcC CodecPrivate
 - **`internal/webrtc/recorder/vp9.go`**, **`vp9_header.go`**, **`vp9_superframe.go`** - VP9 pictures from a sample, the frame header parser, and the block for a picture. A picture of several spatial layers is written as one superframe that shows only its last shown frame. Where hiding the others could change how it decodes, the picture is refused
+- **`internal/webrtc/recorder/av1.go`**, **`av1_obu.go`**, **`av1_sequence.go`**, **`av1_header.go`** - AV1 temporal units as blocks, the OBUs of a unit from its packets, the sequence header checks and CodecPrivate, and the frame header reader. `av1Track` keeps the last sequence header, to check later units against, and forgets it at a lost unit
 - **`internal/webrtc/utils/mediaclock.go`** - per-track `MediaClock`: moves a LiveKit microphone's RTP timestamps forward by the media time its sender loses, by arrival times capped by the sender reports (`livekit.audioClockSync`), so the WebM keeps the wall clock. The read loop applies it before the jitter buffer; trace and RTP dump keep the sender's timestamps
 - **`internal/webrtc/livekit/trackbuffer.go`** - per-track jitter buffer around media-sdk's `jitter`: early keyframe request when a gap stays open, duplicate filtering, padding handling. A sample is marked `follows` when every packet between it and the previous sample arrived and was padding or empty. `capture.go` is the opt-in `livekit.traceCapture`
 - **`third_party/media-sdk/`** - vendored media-sdk `jitter` with local fixes (`go.mod` `replace`; changes listed in `third_party/README.md`)
@@ -107,13 +109,13 @@ golangci-lint runs from `tools/go.mod` through `go tool`, so no global install i
 
 ### Supported Codecs
 
-Opus (audio); VP8 and, for LiveKit only, H.264 and VP9 (video). The IVF copy is VP8 only.
+Opus (audio); VP8 and, for LiveKit only, H.264, VP9 and AV1 (video). The IVF copy is VP8 only.
 
 The recorder adds the file extension, and ignores a trailing `.webm`/`.mkv` in `startRecording.fileName`. A LiveKit session is Matroska (`.mkv`) when a requested publication lists a registered codec whose `Codec.WebM` is false, primary or backup. A RED microphone counts as Opus. Other sessions, mediasoup ones included, are WebM (`.webm`).
 
 `TestCorpusReplay` and `TestWebmRecorderFence` pin the bytes and keyframe requests of the files they write. Re-pin them with `-update` only for an intended change.
 
-To add a LiveKit video codec: a registry entry in `codec.go` with its depacketizer, key-frame test and `frames` function, then a corpus generator, seeds, oracle support and trace capture (`capture.go`). Video without `frames` goes to the VP8 assemblers. An audio codec needs more than a registry entry: `PushAudioAt` and the file header assume Opus. The mediasoup adapter negotiates only VP8 and Opus (`webrtc.go`).
+To add a LiveKit video codec: a registry entry in `codec.go` with its depacketizer, key-frame test and `newFrames`, then a corpus generator, seeds, oracle support and trace capture (`capture.go`). Video without `newFrames` goes to the VP8 assemblers. An audio codec needs more than a registry entry: `PushAudioAt` and the file header assume Opus. The mediasoup adapter negotiates only VP8 and Opus (`webrtc.go`).
 
 ## Key Conventions
 

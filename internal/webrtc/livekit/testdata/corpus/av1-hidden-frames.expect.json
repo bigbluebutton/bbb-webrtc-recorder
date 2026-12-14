@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "Hidden frames, as libaom makes them outside its realtime usage. Every fourth unit after a key unit has a hidden frame and a shown one, and the unit after it only shows the hidden frame again (show_existing_frame). Each unit is one block, 0 requests, every unit written. RED when the recorder refuses a unit with a hidden frame, or one that only shows an existing frame: it drops the units up to the next key unit.",
+  "traces": [
+    "av1-hidden-frames.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 90,
+    "max": 90
+  },
+  "packetsWritten": {
+    "min": 163,
+    "max": 163
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [640, 360]
+  }
+}

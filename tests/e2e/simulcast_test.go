@@ -64,6 +64,8 @@ const (
 	simulcastKeyframeDelay = 100 * time.Millisecond
 	// q's frames are tagged from here, h's from 0.
 	simulcastQTagOffset = 1_000_000
+	// How many rooms runSimulcast tries. LiveKit sends q in about 1 of 100.
+	simulcastRooms = 3
 )
 
 // simulcastRun is what runSimulcast recorded.
@@ -73,9 +75,35 @@ type simulcastRun struct {
 }
 
 // runSimulcast records the camera whose layers publish returns, q then h,
-// and a microphone. It checks what TestSimulcastMediaTimestampsPlaceEachFrame
-// says.
+// and a microphone, in up to simulcastRooms rooms. It checks what
+// TestSimulcastMediaTimestampsPlaceEachFrame says.
+//
+// LiveKit can handle a new camera's first status changes of h out of order.
+// It then sends q until h has stopped and flowed again for 10 s. Such a run
+// has no switch from h to q, so runSimulcast starts again in a new room,
+// unless a check of that run failed.
 func runSimulcast(t *testing.T, publish func(*Publisher) []*PubTrack) *simulcastRun {
+	t.Helper()
+
+	// The trace needs whole payloads: sentLayerAt reads the frame tags in them.
+	s := NewStack(t, StackOptions{RecorderConfig: fullTracePayloads(t)})
+	for range simulcastRooms {
+		if r := runSimulcastRoom(t, s, publish); r != nil {
+			return r
+		}
+		if t.Failed() {
+			require.FailNow(t, "a check failed in a room where LiveKit sent q, not h, just before h stopped")
+		}
+	}
+	require.FailNow(t, "LiveKit sent the recorder q, not h, just before h stopped", "in each of %d rooms", simulcastRooms)
+
+	return nil
+}
+
+// runSimulcastRoom is one try of runSimulcast, in a room of its own. It
+// returns nil if LiveKit was sending the recorder q just before h stopped.
+// Such a try must still pass every other check of runSimulcast.
+func runSimulcastRoom(t *testing.T, s *Stack, publish func(*Publisher) []*PubTrack) *simulcastRun {
 	t.Helper()
 
 	const (
@@ -87,9 +115,9 @@ func runSimulcast(t *testing.T, publish func(*Publisher) []*PubTrack) *simulcast
 		afterUp      = 2 * time.Second
 	)
 
-	s := NewStack(t, StackOptions{})
 	room := "e2e-simulcast-" + uuid.NewString()[:8]
 	pub := s.NewPublisher(room, "e2e-publisher")
+	defer pub.Close()
 
 	audio, err := corpus.GenerateOpus(corpus.OpusOptions{Duration: 30 * time.Second})
 	require.NoError(t, err)
@@ -150,6 +178,13 @@ func runSimulcast(t *testing.T, publish func(*Publisher) []*PubTrack) *simulcast
 		places[c.name] = p
 	}
 
+	assertLipSync(t, "lip sync", places["camera"], places["microphone"])
+
+	if sentLayerAt(t, recCam, camH.SID, camSends, camH.Start().Add(paused)) == "q" {
+		t.Logf("camera: LiveKit was sending q just before h stopped, in room %s", room)
+		return nil
+	}
+
 	// The file must hold both switches: from h to q while h was stopped,
 	// and from q back to h after it resumed.
 	var down, up bool
@@ -172,7 +207,33 @@ func runSimulcast(t *testing.T, publish func(*Publisher) []*PubTrack) *simulcast
 	assert.True(t, down, "camera: no switch from h to q while h was stopped")
 	assert.True(t, up, "camera: no switch from q back to h")
 
-	assertLipSync(t, "lip sync", places["camera"], places["microphone"])
-
 	return &simulcastRun{Cam: camH, Rec: recCam}
+}
+
+// sentLayerAt returns the layer, q or h, that LiveKit was sending rec at the
+// time at. That is the layer of the last frame read that was sent before at,
+// or "" if there is none. It comes from the trace, so a frame missing from
+// the file does not change it.
+func sentLayerAt(t *testing.T, rec *Recording, trackID string, sends map[int]time.Time, at time.Time) string {
+	t.Helper()
+
+	trace, err := corpus.ReadFile(TracePath(rec.Path, trackID))
+	require.NoError(t, err, "trace capture")
+
+	layer := ""
+	for _, r := range trace.Records {
+		// Not every packet holds its frame's tag, and padding holds none.
+		tag, ok := corpus.TaggedFrame(r.Pay)
+		sentAt, sent := sends[int(tag)]
+		if !ok || !sent || !sentAt.Before(at) {
+			continue
+		}
+
+		layer = "h"
+		if tag >= simulcastQTagOffset {
+			layer = "q"
+		}
+	}
+
+	return layer
 }

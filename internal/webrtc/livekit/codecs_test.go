@@ -82,6 +82,20 @@ func TestRecordingCodecsPickTheFormatFromTheBackupsToo(t *testing.T) {
 			format: recorder.FormatMKV, codecs: []string{"video/vp9"},
 		},
 		{
+			name: "AV1 with a VP8 backup",
+			info: &livekit.TrackInfo{MimeType: "video/AV1", Codecs: []*livekit.SimulcastCodecInfo{
+				{MimeType: "video/AV1"}, {MimeType: "video/VP8"},
+			}},
+			format: recorder.FormatWebM, codecs: []string{"video/av1"},
+		},
+		{
+			name: "AV1 with an H.264 backup",
+			info: &livekit.TrackInfo{MimeType: "video/AV1", Codecs: []*livekit.SimulcastCodecInfo{
+				{MimeType: "video/AV1"}, {MimeType: "video/H264"},
+			}},
+			format: recorder.FormatMKV, codecs: []string{"video/av1"},
+		},
+		{
 			name: "VP8 with an H.265 backup",
 			info: &livekit.TrackInfo{MimeType: "video/VP8", Codecs: []*livekit.SimulcastCodecInfo{
 				{MimeType: "video/VP8"}, {MimeType: "video/H265"},
@@ -231,9 +245,10 @@ func TestSubscribeToTracksFailsOnAPrimaryTheRecorderCannotWrite(t *testing.T) {
 		camera *livekit.TrackInfo
 		codecs []string
 	}{
-		{"AV1", camera("video/AV1"), nil},
 		{"H.265", camera("video/H265"), nil},
-		{"AV1 with a VP8 backup", camera("video/AV1", "video/VP8"), nil},
+		{"H.265 with a VP8 backup", camera("video/H265", "video/VP8"), nil},
+		{"AV1", camera("video/AV1"), []string{"audio/opus", "video/av1"}},
+		{"AV1 with a VP8 backup", camera("video/AV1", "video/VP8"), []string{"audio/opus", "video/av1"}},
 		{"VP8", camera("video/VP8"), []string{"audio/opus", "video/vp8"}},
 		{"VP8 with an AV1 backup", camera("video/VP8", "video/AV1"), []string{"audio/opus", "video/vp8"}},
 		{"VP9", camera("video/VP9"), []string{"audio/opus", "video/vp9"}},
@@ -276,6 +291,7 @@ func TestGetStatsSpellsTheCodecAsLiveKitDoes(t *testing.T) {
 		{"VP8 camera", camera("video/VP8"), recorder.CodecVP8, "video/VP8"},
 		{"H.264 camera", camera("video/H264"), recorder.CodecH264, "video/H264"},
 		{"VP9 camera", camera("video/VP9"), recorder.CodecVP9, "video/VP9"},
+		{"AV1 camera", camera("video/AV1"), recorder.CodecAV1, "video/AV1"},
 		{"H.264 camera sent in its VP8 backup", camera("video/H264"), recorder.CodecVP8, "video/VP8"},
 		{
 			"RED microphone",

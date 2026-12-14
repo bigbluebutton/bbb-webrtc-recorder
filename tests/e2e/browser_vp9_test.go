@@ -5,7 +5,8 @@ package e2e
 import "testing"
 
 // dependencyDescriptorURI is the RTP header extension from which LiveKit reads
-// the layer of a VP9 frame. Without it, LiveKit reads VP9's payload descriptor.
+// the layer of a VP9 or AV1 frame. Without it, LiveKit reads VP9's payload
+// descriptor, and forwards every layer of AV1.
 const dependencyDescriptorURI = "https://aomediacodec.github.io/av1-rtp-spec/#dependency-descriptor-rtp-header-extension"
 
 // TestBrowserVP9Camera is TestBrowserH264Camera in VP9, with BBB's hd profile.

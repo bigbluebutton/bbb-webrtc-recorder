@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "The start of a screen share. LiveKit 1.13.7 sends a padding packet with a 255-byte payload before the first media packet. A simulcast layer switch then cuts the first key unit after 7 packets, and the next layer's key unit starts 8 ticks later. The jitter buffer releases both key units in one sample. The cut unit is a lost one, the next key unit starts the file, and nothing is asked. RED when the recorder stops at the cut unit: the writer asks for a key frame, and nothing is written. RED too when padding is told by an empty payload: the padding packet reaches the writer, which discards it as malformed.",
+  "traces": [
+    "av1-chrome-screen-start.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 12,
+    "max": 12
+  },
+  "packetsWritten": {
+    "min": 40,
+    "max": 40
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {
+    "routine": 1
+  },
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 1,
+      "max": 1
+    },
+    "videoSize": [1920, 1080]
+  }
+}

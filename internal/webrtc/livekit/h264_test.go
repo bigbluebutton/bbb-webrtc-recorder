@@ -243,6 +243,22 @@ func TestAcceptCodecRefusesAResubscriptionWithAnotherCodec(t *testing.T) {
 	})
 }
 
+// A WebM file can hold AV1, but not after the VP8 the track started with.
+func TestAcceptCodecRefusesAVP8TrackSubscribedAgainAsAV1(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := recorder.NewWebmRecorder(filepath.Join(t.TempDir(), "camera.webm"), 0o600, 256, 32, true, false)
+		rec.SetHasVideo(true)
+		h := newLoopHarness(rec, videoInfo.id)
+		require.True(t, h.w.acceptCodec(videoInfo.id, TrackKindVideo, recorder.CodecVP8))
+
+		assert.False(t, h.w.acceptCodec(videoInfo.id, TrackKindVideo, recorder.CodecAV1))
+		assert.Equal(t, []string{"video/vp8"}, rec.Codecs())
+
+		states, _ := h.reported()
+		assert.Empty(t, states)
+	})
+}
+
 func TestAcceptCodecFailsACodecTheFormatCannotHold(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rec := recorder.NewWebmRecorder(filepath.Join(t.TempDir(), "camera.webm"), 0o600, 256, 32, true, false)

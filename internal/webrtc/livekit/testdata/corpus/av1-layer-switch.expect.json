@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "A LiveKit simulcast layer switch: the 320x180 layer's key unit 30 is cut after its first packet, which has the sequence header and the start of the frame. The 640x360 layer's key unit follows at the next seq and one tick later, with its own sequence header. The jitter buffer releases both in one sample. The cut unit is a lost one, the key unit after it is written, and no key frame is requested. The track keeps its first key unit's 320x180 and CodecPrivate; the new sequence header stays in band. RED when the recorder stops at the cut unit: the key unit is lost too, the writer asks, and 60 units are written.",
+  "traces": [
+    "av1-layer-switch.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 90,
+    "max": 90
+  },
+  "packetsWritten": {
+    "min": 186,
+    "max": 186
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {
+    "routine": 1
+  },
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 3,
+    "videoDropped": {
+      "min": 1,
+      "max": 1
+    },
+    "videoSize": [320, 180]
+  }
+}

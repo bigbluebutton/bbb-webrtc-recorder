@@ -28,8 +28,9 @@ type BaseTrackStats struct {
 type RecorderTrackStats struct {
 	BaseTrackStats
 	// DiscardedFrames counts the video frames discarded, by reason. When
-	// h264AccessUnits or vp9Frames loses consecutive frames of a sample, they
-	// count once, under the first reason that is not routine.
+	// h264AccessUnits, vp9Frames or av1TemporalUnits loses consecutive frames
+	// of a sample, they count once, under the first reason that is not
+	// routine.
 	DiscardedFrames     map[string]int    `json:"discardedFrames,omitempty"`
 	AvgFrameSizeBytes   int               `json:"avgFrameSizeBytes,omitempty"`
 	MaxFrameSizeBytes   int               `json:"maxFrameSizeBytes,omitempty"`
@@ -42,10 +43,14 @@ const (
 	// DiscardRoutine is a frame LiveKit sends in normal operation, such as
 	// a blank key frame or a frame cut at a layer switch.
 	DiscardRoutine = "routine"
-	// DiscardMalformed is a frame whose data does not parse.
+	// DiscardMalformed is a frame whose data does not parse, or an AV1
+	// temporal unit that breaks an AV1 rule that the recorder checks. It also
+	// counts an AV1 unit whose operating point has only temporal or only
+	// spatial layers, which dav1d refuses.
 	DiscardMalformed = "malformed"
-	// DiscardInvalid is a frame the recorder refuses for its size, its pixel
-	// format, its H.264 parameter sets or the frames of its VP9 picture.
+	// DiscardInvalid is a frame the recorder cannot write. The reason is the
+	// frame's size, its pixel format, its H.264 parameter sets, or what its
+	// VP9 picture or AV1 temporal unit holds.
 	DiscardInvalid = "invalid"
 	// DiscardTooLarge is a frame over the recorder's size limit.
 	DiscardTooLarge = "too_large"

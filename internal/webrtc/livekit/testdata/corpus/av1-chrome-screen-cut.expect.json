@@ -1,0 +1,38 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "A screen share's delta unit stops after 12 packets, with no marker, and a key unit follows it 51 ms later. The jitter buffer releases both in one sample. The cut unit is a lost one, the key unit is written at its own time, and nothing is asked. RED when a unit takes the timestamp of the lost one before it: the key unit plays 51 ms early.",
+  "traces": [
+    "av1-chrome-screen-cut.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 5,
+    "max": 5
+  },
+  "packetsWritten": {
+    "min": 119,
+    "max": 119
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {
+    "routine": 1
+  },
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 2,
+    "videoDropped": {
+      "min": 1,
+      "max": 1
+    },
+    "videoSize": [1920, 1080]
+  }
+}

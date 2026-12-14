@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/Eyevinn/mp4ff/av1"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/config"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
@@ -152,6 +154,8 @@ func (c *trackCapture) payloadPrefix(p []byte) []byte {
 		return h264HeaderPrefix(p)
 	case c.codec == corpus.CodecVP9:
 		return vp9HeaderPrefix(p)
+	case c.codec == corpus.CodecAV1:
+		return av1HeaderPrefix(p)
 	case len(p) <= 3:
 		return p // Opus DTX frames, which carry no media
 	default:
@@ -312,6 +316,113 @@ func vp9HeaderPrefix(p []byte) []byte {
 	return p[:len(p)-len(frame)+kept]
 }
 
+const (
+	// av1FrameKept is how many bytes a capture keeps of the payload of a
+	// frame or frame header OBU. corpus.TagAV1Frame writes after them.
+	av1FrameKept = corpus.AV1TagSkip
+	// av1LEB128Max is the most bytes a leb128 value may take (AV1 spec
+	// 4.10.5).
+	av1LEB128Max = 8
+)
+
+// av1HeaderPrefix is what a header-mode capture keeps of an AV1 payload (AV1
+// RTP payload format, section 4). It keeps the aggregation header, the OBU
+// element lengths, and the first av1OBUKept bytes of each OBU that starts in
+// the packet. As h264STAPPrefix, it returns a new slice, with zeros in place of
+// the bytes it leaves out. It ends at a length that the recorder refuses: zero,
+// unreadable or larger than the rest of the packet.
+//
+// A packet that continues an OBU does not tell the OBU's type, so it keeps
+// nothing of that OBU. A header split across packets is cut.
+//
+// LiveKit's IsAV1KeyFrame can read bytes that the capture does not keep, so a
+// replay's key-frame requests can differ from the session's.
+func av1HeaderPrefix(p []byte) []byte {
+	if len(p) == 0 {
+		return nil
+	}
+
+	out := make([]byte, len(p))
+	out[0] = p[0]
+	kept := 1
+	keep := func(from, n int) {
+		kept = from + copy(out[from:], p[from:from+n])
+	}
+
+	continues, w := p[0]&0x80 != 0, int(p[0]>>4&0x03)
+	for i, at := 0, 1; at < len(p); i++ {
+		size := len(p) - at
+		// With W set, element W - 1 has no length and takes the rest.
+		if w == 0 || i < w-1 {
+			v, n, ok := av1LEB128(p[at:])
+			keep(at, n)
+			at += n
+			if !ok || v == 0 || v > uint64(len(p)-at) {
+				break
+			}
+			size = int(v)
+		}
+
+		if i > 0 || !continues {
+			keep(at, av1OBUKept(p[at:at+size]))
+		}
+		at += size
+	}
+
+	return out[:kept]
+}
+
+// av1OBUKept is how many bytes a capture keeps of an OBU, or of the part of
+// it in the packet. It keeps the OBU header, obu_size and what the recorder
+// reads of the payload:
+//   - all of a sequence header;
+//   - the first av1FrameKept bytes of a frame or frame header OBU. A frame
+//     header's length depends on the sequence header in force, which the
+//     capture does not track. A longer one is cut;
+//   - metadata_type, by which the recorder keeps or drops a metadata OBU.
+func av1OBUKept(obu []byte) int {
+	h, err := av1.ParseOBUHeader(obu)
+	if err != nil {
+		// The forbidden bit, or an extension in the next packet.
+		return 1
+	}
+
+	at := h.HeaderSize
+	if h.HasSizeField {
+		_, n, ok := av1LEB128(obu[at:])
+		at += n
+		if !ok {
+			return at
+		}
+	}
+
+	switch h.Type {
+	case av1.OBUSequenceHeader:
+		return len(obu)
+	case av1.OBUFrame, av1.OBUFrameHeader:
+		return min(len(obu), at+av1FrameKept)
+	case av1.OBUMetadata:
+		_, n, _ := av1LEB128(obu[at:])
+
+		return at + n
+	}
+
+	return at
+}
+
+// av1LEB128 reads the leb128 value at the start of b, of n bytes. ok is false
+// for a value the recorder refuses. Such a value has no end within b or within
+// av1LEB128Max bytes, or is over 2^32 - 1 (AV1 spec 4.10.5). n then counts the
+// bytes that a capture keeps to show the refusal.
+func av1LEB128(b []byte) (v uint64, n int, ok bool) {
+	v, n, err := av1.ReadLEB128(b)
+	if err != nil {
+		return 0, min(len(b), av1LEB128Max), false
+	}
+
+	return v, n, v <= math.MaxUint32
+}
+
 // run writes the queued records until close, then ends the trace.
 func (c *trackCapture) run() {
 	defer close(c.done)
@@ -459,6 +570,8 @@ func (w *LiveKitWebRTC) openTraceCapture(info trackInfo, clockRate uint32) {
 		h.Codec = corpus.CodecH264
 	case MimeTypeVP9:
 		h.Codec = corpus.CodecVP9
+	case MimeTypeAV1:
+		h.Codec = corpus.CodecAV1
 	}
 
 	// A track subscribed again reuses the path: its earlier capture must

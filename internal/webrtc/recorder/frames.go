@@ -61,9 +61,15 @@ var (
 	errUnsupportedFrame = errors.New("unsupported frame")
 )
 
-// errCutFrame is a frame or a VP9 picture that lacks a part, with no packet
-// lost. It is routine: LiveKit cuts frames this way at a simulcast layer
-// switch, and when it pauses a downtrack.
+// errFrameTooLarge is a frame whose payload passes maxVideoFrameSize. A
+// frames function can return it before it joins the frame's packets, so that
+// the recorder never holds such a frame whole. It counts as too large, like a
+// frame the writer drops over maxFrameSize.
+var errFrameTooLarge = errors.New("too large")
+
+// errCutFrame is a frame, VP9 picture or AV1 temporal unit that lacks a part.
+// It is routine: LiveKit cuts frames at a simulcast layer switch, and when it
+// pauses a downtrack. A lost packet can also leave only the end of a frame.
 var errCutFrame = errors.New("cut short")
 
 // errSequenceGap is a hole in a sample's sequence numbers. It is routine:
@@ -103,6 +109,8 @@ func discardReason(err error) string {
 	switch {
 	case routineFrameError(err):
 		return types.DiscardRoutine
+	case errors.Is(err, errFrameTooLarge):
+		return types.DiscardTooLarge
 	case refusedKeyFrame(err) != nil:
 		return types.DiscardInvalid
 	default:
@@ -185,7 +193,10 @@ func (r *WebmRecorder) SetVideoCodec(c *Codec) error {
 		return fmt.Errorf("a WebM file cannot hold %s", c.MimeType)
 	}
 
-	r.videoCodec = c
+	r.videoCodec, r.videoFrames = c, nil
+	if c.TakesSamples() {
+		r.videoFrames = c.newFrames()
+	}
 
 	return nil
 }
@@ -216,7 +227,7 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	// The codec is read and used under one lock: SetVideoCodec can change it
 	// until the file opens.
 	r.m.Lock()
-	if r.videoCodec.frames == nil {
+	if r.videoFrames == nil {
 		r.m.Unlock()
 
 		// The jitter buffer leaves padding out of a sample. So only padding
@@ -250,9 +261,10 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 	ssrc := packets[0].SSRC
 	if !s.Follows {
 		r.hasKeyFrame = false
+		r.videoFrames = r.videoCodec.newFrames()
 	}
 
-	frames, err := r.videoCodec.frames(packets)
+	frames, err := r.videoFrames(packets)
 	lost := false
 	for _, f := range frames {
 		if f.lost {
@@ -269,6 +281,9 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 		logger := log.WithField("session", r.ctx.Value("session")).
 			WithField("seq", fmt.Sprintf("%d-%d", first, last))
 		switch refused := refusedKeyFrame(err); {
+		case errors.Is(err, errFrameTooLarge):
+			logger.Logf(r.logLevel("too large"), "Discarding %s frame: %v: the limit is %d",
+				r.videoCodec.MimeType, err, maxVideoFrameSize)
 		case refused != nil:
 			logger.Logf(r.logLevel(refused), "Discarding invalid %s frame: %v", r.videoCodec.MimeType, err)
 		case routineFrameError(err):

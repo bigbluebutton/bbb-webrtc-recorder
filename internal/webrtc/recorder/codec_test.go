@@ -15,6 +15,8 @@ func TestCodecForFindsTheCodecsTheRecorderWrites(t *testing.T) {
 		"video/VP8":  CodecVP8,
 		"video/vp9":  CodecVP9,
 		"video/VP9":  CodecVP9,
+		"video/av1":  CodecAV1,
+		"video/AV1":  CodecAV1,
 		"audio/opus": CodecOpus,
 		"audio/OPUS": CodecOpus,
 	} {
@@ -23,7 +25,7 @@ func TestCodecForFindsTheCodecsTheRecorderWrites(t *testing.T) {
 		assert.Same(t, want, got, mime)
 	}
 
-	for _, mime := range []string{"", "video/h265", "video/av1", "audio/red", "vp8"} {
+	for _, mime := range []string{"", "video/h265", "audio/red", "vp8"} {
 		_, ok := CodecFor(mime)
 		assert.False(t, ok, mime)
 	}
@@ -44,6 +46,14 @@ func TestCodecsDescribeTheirTracks(t *testing.T) {
 	assert.True(t, CodecVP9.WebM)
 	assert.True(t, CodecVP9.TakesSamples())
 	assert.IsType(t, &codecs.VP9Packet{}, CodecVP9.NewDepacketizer())
+
+	assert.Equal(t, "video/av1", CodecAV1.MimeType)
+	assert.True(t, CodecAV1.Video)
+	assert.Equal(t, uint32(90000), CodecAV1.ClockRate)
+	assert.Equal(t, "V_AV1", CodecAV1.MatroskaID)
+	assert.True(t, CodecAV1.WebM)
+	assert.True(t, CodecAV1.TakesSamples())
+	assert.IsType(t, &codecs.AV1Depacketizer{}, CodecAV1.NewDepacketizer())
 
 	assert.Equal(t, "audio/opus", CodecOpus.MimeType)
 	assert.False(t, CodecOpus.Video)

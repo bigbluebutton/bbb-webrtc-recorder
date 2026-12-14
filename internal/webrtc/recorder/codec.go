@@ -24,11 +24,23 @@ type Codec struct {
 	// KeyFrameStart reports whether a packet is the first of a key frame.
 	KeyFrameStart func(p *rtp.Packet) bool
 
-	// frames splits the packets of a jitter-buffer sample into frames, at
-	// most one per RTP timestamp. A malformed frame becomes a lost one in its
-	// place. The returned error describes one loss. If any loss is not routine
-	// (see routineFrameError), it describes one of those.
-	frames func(packets []*rtp.Packet) ([]videoFrame, error)
+	// newFrames returns the frames function of one recording's video track.
+	// It may keep state from one sample to the next. The writer makes a new
+	// one where decoding restarts: when the codec changes, and at a sample
+	// that does not follow.
+	newFrames func() framesFunc
+}
+
+// framesFunc splits the packets of a jitter-buffer sample into frames, at
+// most one per RTP timestamp. A malformed frame becomes a lost one in its
+// place. The returned error describes one loss. If any loss is not routine
+// (see routineFrameError), it describes one of those.
+type framesFunc func(packets []*rtp.Packet) ([]videoFrame, error)
+
+// stateless is newFrames for a frames function that keeps no state, so every
+// recording can share it.
+func stateless(f framesFunc) func() framesFunc {
+	return func() framesFunc { return f }
 }
 
 var (
@@ -63,7 +75,7 @@ var (
 		KeyFrameStart: func(p *rtp.Packet) bool {
 			return p != nil && !p.Padding && lkcodec.IsH264KeyFrame(p.Payload)
 		},
-		frames: h264Frames,
+		newFrames: stateless(h264Frames),
 	}
 
 	CodecVP9 = &Codec{
@@ -76,16 +88,34 @@ var (
 		KeyFrameStart: func(p *rtp.Packet) bool {
 			return p != nil && !p.Padding && lkcodec.IsVP9KeyFrame(nil, p.Payload)
 		},
-		frames: vp9Frames,
+		newFrames: stateless(vp9Frames),
 	}
 
-	registry = []*Codec{CodecVP8, CodecOpus, CodecH264, CodecVP9}
+	CodecAV1 = &Codec{
+		MimeType:        "video/av1",
+		Video:           true,
+		ClockRate:       90000,
+		MatroskaID:      "V_AV1",
+		WebM:            true,
+		NewDepacketizer: func() rtp.Depacketizer { return &codecs.AV1Depacketizer{} },
+		// A key unit sent with W = 0 or N = 0 fails this test, though the
+		// frames function writes it. So does one whose frame OBU has an
+		// obu_size of 32 or more and no extension header: LiveKit reads
+		// obu_size as the frame header. After a gap, the track buffer asks
+		// for key frames until one passes.
+		KeyFrameStart: func(p *rtp.Packet) bool {
+			return p != nil && !p.Padding && lkcodec.IsAV1KeyFrame(p.Payload)
+		},
+		newFrames: func() framesFunc { return new(av1Track).frames },
+	}
+
+	registry = []*Codec{CodecVP8, CodecOpus, CodecH264, CodecVP9, CodecAV1}
 )
 
 // TakesSamples reports whether the codec splits a jitter-buffer sample into
 // frames itself, instead of taking its packets one at a time.
 func (c *Codec) TakesSamples() bool {
-	return c.frames != nil
+	return c.newFrames != nil
 }
 
 // CodecFor returns the codec of mimeType, matched case-insensitively, or

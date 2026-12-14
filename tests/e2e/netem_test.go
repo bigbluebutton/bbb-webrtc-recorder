@@ -734,6 +734,9 @@ func runNACKScenario(t *testing.T, plan netemPlan, recordFor time.Duration, code
 	case corpus.CodecVP9:
 		publish = pub.PublishVP9
 		video, err = corpus.GenerateVP9(corpus.VP9Options{FPS: nackCameraFPS, Duration: recordFor + 30*time.Second, SpreadUs: 2000})
+	case corpus.CodecAV1:
+		publish = pub.PublishAV1
+		video, err = corpus.GenerateAV1(corpus.AV1Options{FPS: nackCameraFPS, Duration: recordFor + 30*time.Second, SpreadUs: 2000})
 	case "", corpus.CodecVP8:
 		video, err = corpus.GenerateVP8(corpus.VP8Options{FPS: nackCameraFPS, Duration: recordFor + 30*time.Second, SpreadUs: 2000})
 	default:

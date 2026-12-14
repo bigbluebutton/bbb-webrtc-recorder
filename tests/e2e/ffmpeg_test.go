@@ -5,9 +5,11 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +38,29 @@ func requireFFmpeg(t *testing.T) {
 	}
 }
 
+// requireDecoder is requireFFmpeg for a track of codec, an oracle codec id.
+// It returns the ffmpeg options that choose the decoder, which go before -i.
+// AV1 needs oracle.AV1Decoder, and t skips or fails without it as without
+// ffmpeg. The other codecs take ffmpeg's own choice, and get no options.
+func requireDecoder(t *testing.T, codec string) []string {
+	t.Helper()
+	requireFFmpeg(t)
+
+	if codec != oracle.CodecAV1 {
+		return nil
+	}
+
+	if err := oracle.AV1Decoder.Check(); err != nil {
+		if os.Getenv("E2E_FFMPEG_REQUIRED") == "1" {
+			require.NoError(t, err, "E2E_FFMPEG_REQUIRED=1")
+		}
+
+		t.Skip(err)
+	}
+
+	return oracle.AV1Decoder.Args()
+}
+
 // fpsModeFlag returns the name of ffmpeg's video sync option, read once from
 // ffmpeg -h full. ffmpeg before 5.1 has only -vsync, and ffmpeg 9 only
 // -fps_mode.
@@ -49,21 +74,18 @@ var fpsModeFlag = sync.OnceValue(func() string {
 })
 
 // ffprobeCodecs are ffprobe's names for the codecs checkDecodes takes.
-var ffprobeCodecs = map[string]string{oracle.CodecH264: "h264", oracle.CodecVP9: "vp9"}
+var ffprobeCodecs = map[string]string{oracle.CodecH264: "h264", oracle.CodecVP9: "vp9", oracle.CodecAV1: "av1"}
 
-// checkDecodes checks the recording at path, H.264 or VP9, with ffmpeg. The
-// decode must print no error and conceal no frame, and ffprobe's frame count
-// must equal frames. The file must also remux with -c copy to its own format,
-// as BBB's archive step does, with a duration within interval of span.
+// checkDecodes checks the recording at path, H.264, VP9 or AV1, with ffmpeg.
+// The decode must print no error, conceal no frame and give as many pictures
+// as frames. The file must also remux with -c copy to its own format, as
+// BBB's archive step does, with a duration within interval of span.
 //
-// ffmpeg can decode a damaged VP9 frame with no error. A VP9 test must also
-// call checkClipPictures, or compare the blocks with the frames read.
+// A decode with no error does not show that a VP9 or AV1 block holds its
+// frame unchanged. A test of either must also call checkClipPictures, or
+// compare the blocks with the frames read.
 func checkDecodes(t *testing.T, path string, frames int, span, interval time.Duration) {
 	t.Helper()
-	requireFFmpeg(t)
-
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
 
 	sum, err := oracle.SummarizeWebM(path)
 	require.NoError(t, err)
@@ -71,8 +93,12 @@ func checkDecodes(t *testing.T, path string, frames int, span, interval time.Dur
 	var codec string
 	for _, tr := range sum.Tracks {
 		require.Contains(t, ffprobeCodecs, tr.Codec)
-		codec = ffprobeCodecs[tr.Codec]
+		codec = tr.Codec
 	}
+	decoder := requireDecoder(t, codec)
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 
 	// ffmpeg conceals a slice it cannot decode, and logs that below the
 	// error level. -xerror makes it exit on such a frame, and -err_detect
@@ -81,8 +107,9 @@ func checkDecodes(t *testing.T, path string, frames int, span, interval time.Dur
 	// At a layer switch, two layers' key frames for one captured frame can
 	// share a ms PTS. The null muxer reports that as a dts error. vfr drops
 	// the repeat from the null output, and every frame is still decoded.
-	out, err := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-err_detect", "explode",
-		"-i", path, fpsModeFlag(), "vfr", "-f", "null", "-").CombinedOutput()
+	args := slices.Concat([]string{"-nostdin", "-v", "error", "-xerror", "-err_detect", "explode"}, decoder,
+		[]string{"-i", path, fpsModeFlag(), "vfr", "-f", "null", "-"})
+	out, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput()
 	require.NoError(t, err, "ffmpeg decode: %s", out)
 	assert.Empty(t, strings.TrimSpace(string(out)), "ffmpeg decode errors")
 
@@ -94,16 +121,26 @@ func checkDecodes(t *testing.T, path string, frames int, span, interval time.Dur
 			NbReadFrames string `json:"nb_read_frames"`
 		} `json:"streams"`
 	}
-	out, err = exec.CommandContext(ctx, "ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
-		"-show_entries", "stream=codec_name,width,height,nb_read_frames", "-of", "json", path).Output()
+	args = []string{"-v", "error", "-select_streams", "v:0",
+		"-show_entries", "stream=codec_name,width,height,nb_read_frames", "-of", "json"}
+	if decoder == nil {
+		args = append(args, "-count_frames")
+	}
+	out, err = exec.CommandContext(ctx, "ffprobe", append(args, path)...).Output()
 	require.NoError(t, err, "ffprobe")
 	require.NoError(t, json.Unmarshal(out, &probe))
 	require.Len(t, probe.Streams, 1, "ffprobe: video streams")
 
 	st := probe.Streams[0]
-	t.Logf("ffprobe: %s %dx%d, %s frames decoded", st.CodecName, st.Width, st.Height, st.NbReadFrames)
-	assert.Equal(t, codec, st.CodecName)
-	assert.Equal(t, strconv.Itoa(frames), st.NbReadFrames, "ffprobe: frames decoded")
+	decoded := st.NbReadFrames
+	// ffprobe before 8.1 has no option that picks the decoder, so ffmpeg
+	// counts.
+	if decoder != nil {
+		decoded = strconv.Itoa(len(pictureHashes(ctx, t, path, decoder)))
+	}
+	t.Logf("ffprobe: %s %dx%d; %s frames decoded", st.CodecName, st.Width, st.Height, decoded)
+	assert.Equal(t, ffprobeCodecs[codec], st.CodecName)
+	assert.Equal(t, strconv.Itoa(frames), decoded, "frames decoded")
 
 	ext := filepath.Ext(path)
 	archived := strings.TrimSuffix(path, ext) + ".archive" + ext
@@ -122,21 +159,20 @@ func checkDecodes(t *testing.T, path string, frames int, span, interval time.Dur
 }
 
 // checkClipPictures checks that each picture decoded from the recording at
-// path is the clip's next one, and that their count equals pictures. The
-// first may be any of the clip's, and the clip loops. A frame with a slice
-// lost or damaged decodes to a picture the clip does not have, though
-// ffmpeg may report no error.
-func checkClipPictures(t *testing.T, path, clip string, pictures int) {
+// path is the clip's next one. Each block of tr, its track, must give one.
+// The first may be any of the clip's, and the clip loops.
+func checkClipPictures(t *testing.T, path, clip string, tr *oracle.Track) {
 	t.Helper()
-	requireFFmpeg(t)
+	decoder := requireDecoder(t, tr.Codec)
 
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
-	src := pictureHashes(ctx, t, clip)
-	got := pictureHashes(ctx, t, path)
+	src := pictureHashes(ctx, t, clip, decoder)
+	got := pictureHashes(ctx, t, path, decoder)
+	require.Len(t, src, clipFrames, "pictures decoded from the clip")
 	require.NotEmpty(t, got, "pictures decoded from the recording")
-	assert.Len(t, got, pictures, "pictures decoded from the recording")
+	assert.Len(t, got, tr.Blocks, "pictures decoded from the recording")
 
 	first := slices.Index(src, got[0])
 	require.GreaterOrEqual(t, first, 0, "the recording's first picture is not one of the clip's")
@@ -152,12 +188,15 @@ func checkClipPictures(t *testing.T, path, clip string, pictures int) {
 	assert.Empty(t, wrong, "decoded pictures that are not the clip's next")
 }
 
-// pictureHashes decodes the video at path and returns the MD5 of
-// each picture, in output order.
-func pictureHashes(ctx context.Context, t *testing.T, path string) []string {
+// pictureHashes decodes the video at path with requireDecoder's options, and
+// returns the MD5 of each picture, in output order.
+func pictureHashes(ctx context.Context, t *testing.T, path string, decoder []string) []string {
 	t.Helper()
 
-	out, err := exec.CommandContext(ctx, "ffmpeg", "-nostdin", "-v", "error", "-i", path, "-f", "framemd5", "-").Output()
+	// passthrough keeps pictures that share a PTS.
+	args := slices.Concat([]string{"-nostdin", "-v", "error"}, decoder,
+		[]string{"-i", path, fpsModeFlag(), "passthrough", "-f", "framemd5", "-"})
+	out, err := exec.CommandContext(ctx, "ffmpeg", args...).Output()
 	require.NoError(t, err, "ffmpeg framemd5 %s", path)
 
 	var hashes []string
@@ -171,4 +210,35 @@ func pictureHashes(ctx context.Context, t *testing.T, path string) []string {
 	}
 
 	return hashes
+}
+
+// pictureSize prints as 640x480.
+type pictureSize struct{ Width, Height int }
+
+func (s pictureSize) String() string { return fmt.Sprintf("%dx%d", s.Width, s.Height) }
+
+// showinfoSize finds the size in the line that ffmpeg's showinfo filter logs
+// for each picture.
+var showinfoSize = regexp.MustCompile(`showinfo.* n: *\d+ .* s:(\d+)x(\d+) `)
+
+// pictureSizes is pictureHashes for the size of each picture. A layer switch
+// can change it, and the track entry keeps the first key frame's.
+func pictureSizes(ctx context.Context, t *testing.T, path string, decoder []string) []pictureSize {
+	t.Helper()
+
+	args := slices.Concat([]string{"-nostdin", "-hide_banner", "-nostats"}, decoder,
+		[]string{"-i", path, "-vf", "showinfo", "-f", "null", "-"})
+	out, err := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput()
+	require.NoError(t, err, "ffmpeg showinfo %s: %s", path, out)
+
+	var sizes []pictureSize
+	for _, m := range showinfoSize.FindAllSubmatch(out, -1) {
+		w, err := strconv.Atoi(string(m[1]))
+		require.NoError(t, err)
+		h, err := strconv.Atoi(string(m[2]))
+		require.NoError(t, err)
+		sizes = append(sizes, pictureSize{w, h})
+	}
+
+	return sizes
 }

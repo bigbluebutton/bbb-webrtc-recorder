@@ -94,7 +94,7 @@ jobs:
             browser: '1'
     # The suite runs for minutes, plus two builds on a cold cache. This limit
     # and the ones below only stop a hung run; they are not a time budget.
-    timeout-minutes: 30
+    timeout-minutes: 40
     # Here, not on the workflow: a run whose job the if above skips, such as
     # one for another label, must not cancel the run in progress.
     concurrency:
@@ -200,7 +200,7 @@ jobs:
         env:
           E2E_BROWSER: '1'
           E2E_BROWSER_REQUIRED: '1'
-        run: go test -tags e2e -v -timeout 15m -run '^TestBrowser' ./tests/e2e/...
+        run: go test -tags e2e -v -timeout 25m -run '^TestBrowser' ./tests/e2e/...
 
       # The netem scenarios build network namespaces, so they run as root,
       # after the suite even if it failed, but not after a failed setup. Both
@@ -228,7 +228,7 @@ jobs:
           if [ "${{ matrix.browser }}" = 1 ]; then
             run='^TestBrowserNetemKeepsPlacement$' want=1
           else
-            run='^(TestNACKRepairUnderLoss|TestH264NACKRepairUnderLoss|TestVP9NACKRepairUnderLoss|TestMediaTimestampsTakeOffAStartDelay)$' want=4
+            run='^(TestNACKRepairUnderLoss|TestH264NACKRepairUnderLoss|TestVP9NACKRepairUnderLoss|TestAV1NACKRepairUnderLoss|TestMediaTimestampsTakeOffAStartDelay)$' want=5
           fi
           cd tests/e2e
           # A -test.run pattern that selects no test passes.

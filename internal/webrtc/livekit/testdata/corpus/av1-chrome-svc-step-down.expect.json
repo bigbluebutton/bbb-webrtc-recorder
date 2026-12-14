@@ -1,0 +1,36 @@
+{
+  "v": 1,
+  "class": "av1",
+  "intent": "After a switch to a lower quality, LiveKit no longer forwards layer 2, though the sequence header still names three spatial layers, up to 1280x720. The key unit holds layers 0 and 1. The 24 units after it hold only layer 1, whose frames take their size from a reference. Every unit is written, and the track has the 1280x720 of the sequence header. RED when a unit must have the top layer of operating point 0: nothing is written. RED too when a frame that takes a reference's size is read as one that states it: 1 unit is written.",
+  "traces": [
+    "av1-chrome-svc-step-down.ndjson.gz"
+  ],
+  "bufferRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "writerRequests": {
+    "min": 0,
+    "max": 0
+  },
+  "written": {
+    "min": 25,
+    "max": 25
+  },
+  "packetsWritten": {
+    "min": 57,
+    "max": 57
+  },
+  "packetsLostMax": 0,
+  "discardedFrames": {},
+  "webm": {
+    "noDupPTS": true,
+    "monotonic": true,
+    "minKeyframes": 1,
+    "videoDropped": {
+      "min": 0,
+      "max": 0
+    },
+    "videoSize": [1280, 720]
+  }
+}

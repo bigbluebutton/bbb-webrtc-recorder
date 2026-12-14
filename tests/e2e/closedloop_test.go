@@ -213,6 +213,8 @@ func codecKeyFrames(t *testing.T, tr *oracle.Track) int {
 		return tr.H264Keyframes
 	case oracle.CodecVP9:
 		return tr.VP9Keyframes
+	case oracle.CodecAV1:
+		return tr.AV1Keyframes
 	default:
 		require.FailNow(t, "no key frame count", "codec %q", tr.Codec)
 
