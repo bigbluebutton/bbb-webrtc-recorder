@@ -112,6 +112,8 @@ type mockLiveKitWebRTC struct {
 	connState  func(state utils.ConnectionState)
 	mediaStart func(start time.Time)
 	onClose    func()
+	// panicOn names a method, Close or GetStats, that panics.
+	panicOn string
 }
 
 func (lk *mockLiveKitWebRTC) SetConnectionStateCallback(callback func(state utils.ConnectionState)) {
@@ -141,6 +143,9 @@ func (lk *mockLiveKitWebRTC) Close() time.Duration {
 		lk.mu.Lock()
 		lk.calls = append(lk.calls, "Close")
 		lk.mu.Unlock()
+		if lk.panicOn == "Close" {
+			panic("Close")
+		}
 		if lk.onClose != nil {
 			lk.onClose()
 		}
@@ -152,6 +157,9 @@ func (lk *mockLiveKitWebRTC) GetStats() *appstats.CaptureStats {
 	lk.mu.Lock()
 	defer lk.mu.Unlock()
 	lk.calls = append(lk.calls, "GetStats")
+	if lk.panicOn == "GetStats" {
+		panic("GetStats")
+	}
 
 	return nil
 }
@@ -908,6 +916,41 @@ func TestStopRecordingStopsConstraintsBeforeStats(t *testing.T) {
 	// closing.
 	assert.Equal(t, []string{"StopConstraints", "Close", "GetStats"}, lk.stopCalls())
 	assert.NoError(t, server.Close())
+}
+
+func TestStopRecordingSurvivesAPanicInTheCapture(t *testing.T) {
+	for _, method := range []string{"Close", "GetStats"} {
+		t.Run(method, func(t *testing.T) {
+			ps := &mockPubSub{publishChan: make(chan []byte, 10)}
+			server := NewServer(&config.Config{}, ps)
+			lk := &mockLiveKitWebRTC{closed: make(chan struct{}), panicOn: method}
+			sess := NewSession("test-panic-"+method, server, (*webrtc.WebRTC)(nil), lk, &mockRecorder{})
+			server.sessions.Store(sess.id, sess)
+
+			// The handlers run here, not in Run: a panic on Run's goroutine
+			// would end the test binary instead of failing the test.
+			sess.handleStartRecording(startRecordingCommand{
+				event: &events.StartRecording{SessionId: sess.id, Adapter: "livekit"},
+			})
+			<-ps.publishChan // startRecordingResponse
+			require.NotPanics(t, func() {
+				sess.handleStopRecording(stopRecordingCommand{reason: events.StopReasonNormal})
+			})
+
+			select {
+			case msg := <-ps.publishChan:
+				var stopped events.RecordingStopped
+				require.NoError(t, json.Unmarshal(msg, &stopped))
+				assert.Equal(t, events.RecordingStoppedKey, stopped.Id)
+				assert.Equal(t, events.StopReasonNormal, stopped.Reason)
+			case <-time.After(time.Second):
+				require.Fail(t, "no recordingStopped")
+			}
+			_, running := server.sessions.Load(sess.id)
+			assert.False(t, running)
+			assert.True(t, sess.isDone())
+		})
+	}
 }
 
 func TestStartResponseReportsTheFileNameAndCodecs(t *testing.T) {

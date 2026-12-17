@@ -1197,3 +1197,27 @@ func TestWebmRecorderGetStatsDoesNotPanicAtAnyGapCount(t *testing.T) {
 		assert.Equal(t, tt.wantAvgGap, stats.Video.VP8PicIDDiscontInfo.AvgGap, "count %d", tt.count)
 	}
 }
+
+type panicWriter struct{}
+
+func (panicWriter) Write(bool, int64, []byte) (int, error) { return 0, nil }
+func (panicWriter) Close() error                           { panic("Close") }
+
+// Close releases the recorder's lock when it panics, so that later calls do
+// not wait forever.
+func TestWebmRecorderCloseUnlocksWhenItPanics(t *testing.T) {
+	rec := NewWebmRecorder(filepath.Join(t.TempDir(), "camera.webm"), 0o600, 256, 32, true, false)
+	rec.videoWriter = panicWriter{}
+	require.Panics(t, func() { rec.Close() })
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		rec.GetStats()
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		require.Fail(t, "GetStats still waits for the lock")
+	}
+}
