@@ -224,6 +224,8 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 		return
 	}
 
+	r.panicOnWriteError()
+
 	// The codec is read and used under one lock: SetVideoCodec can change it
 	// until the file opens.
 	r.m.Lock()

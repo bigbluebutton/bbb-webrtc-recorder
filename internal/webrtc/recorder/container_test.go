@@ -57,7 +57,7 @@ func TestOpenContainerWritesWebMTracks(t *testing.T) {
 	writers, err := openContainer(file, 0o600, FormatWebM, []trackConfig{
 		{codec: CodecVP8, width: 320, height: 240},
 		{codec: CodecOpus},
-	}, 32)
+	}, 32, func(error) {})
 	require.NoError(t, err)
 	require.Len(t, writers, 2)
 
@@ -98,7 +98,7 @@ func TestOpenContainerOpusTrackCopiesToMP4(t *testing.T) {
 
 	for _, f := range []Format{FormatWebM, FormatMKV} {
 		file := filepath.Join(t.TempDir(), "audio"+f.Extension())
-		writers, err := openContainer(file, 0o600, f, []trackConfig{{codec: CodecOpus}}, 32)
+		writers, err := openContainer(file, 0o600, f, []trackConfig{{codec: CodecOpus}}, 32, func(error) {})
 		require.NoError(t, err)
 		for i := range 10 {
 			_, err := writers[0].Write(true, int64(i*20), []byte{0xFC, 0xFF, 0xFE})
@@ -125,7 +125,7 @@ func TestOpenContainerWritesMatroskaWithCodecPrivate(t *testing.T) {
 	private := []byte{0x01, 0x42, 0xC0, 0x1E, 0xFF, 0xE1}
 	writers, err := openContainer(file, 0o600, FormatMKV, []trackConfig{
 		{codec: CodecVP8, width: 640, height: 360, codecPrivate: private},
-	}, 32)
+	}, 32, func(error) {})
 	require.NoError(t, err)
 	require.Len(t, writers, 1)
 
@@ -143,7 +143,7 @@ func TestOpenContainerWritesMatroskaWithCodecPrivate(t *testing.T) {
 
 func TestOpenContainerFailsOnAMissingDirectory(t *testing.T) {
 	_, err := openContainer(filepath.Join(t.TempDir(), "missing", "x.webm"), 0o600, FormatWebM,
-		[]trackConfig{{codec: CodecOpus}}, 32)
+		[]trackConfig{{codec: CodecOpus}}, 32, func(error) {})
 	assert.Error(t, err)
 }
 

@@ -1,6 +1,7 @@
 package recorder
 
 import (
+	"io"
 	"os"
 	"time"
 
@@ -71,11 +72,42 @@ func (t trackConfig) entry(number int) webm.TrackEntry {
 	return e
 }
 
+// errorWriter passes the first write error to onError and drops every later
+// write: bytes after a failed one would not parse.
+//
+// It reports success to ebml-go, which writes blocks on its own goroutine and
+// by default panics there when a write fails. Nothing can recover that panic,
+// so the process ends. With mkvcore.WithOnFatalHandler, ebml-go closes the
+// file instead, and soon every Write to a block writer hangs.
+//
+// Until onError is set, a write error is returned as is, so that a failed
+// file header fails NewSimpleBlockWriter.
+type errorWriter struct {
+	io.WriteCloser
+	onError func(error)
+	failed  bool
+}
+
+func (w *errorWriter) Write(b []byte) (int, error) {
+	if w.failed {
+		return len(b), nil
+	}
+	if n, err := w.WriteCloser.Write(b); err != nil {
+		if w.onError == nil {
+			return n, err
+		}
+		w.failed = true
+		w.onError(err)
+	}
+
+	return len(b), nil
+}
+
 // openContainer creates file in format f with tracks and returns a block
 // writer for each, in the same order. A block sorter in front of the
 // writers keeps up to maxDelayedBlocks blocks to interleave the tracks by
-// timestamp.
-func openContainer(file string, mode os.FileMode, f Format, tracks []trackConfig, maxDelayedBlocks int) ([]webm.BlockWriteCloser, error) {
+// timestamp. onError gets the first write error after the header.
+func openContainer(file string, mode os.FileMode, f Format, tracks []trackConfig, maxDelayedBlocks int, onError func(error)) ([]webm.BlockWriteCloser, error) {
 	w, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
 	if err != nil {
 		return nil, err
@@ -112,12 +144,15 @@ func openContainer(file string, mode os.FileMode, f Format, tracks []trackConfig
 		opts = append(opts, mkvcore.WithEBMLHeader(&header))
 	}
 
-	writers, err := webm.NewSimpleBlockWriter(w, entries, opts...)
+	ew := &errorWriter{WriteCloser: w}
+	writers, err := webm.NewSimpleBlockWriter(ew, entries, opts...)
 	if err != nil {
 		_ = w.Close()
 
 		return nil, err
 	}
+	// The writers' goroutine writes no block before openContainer returns.
+	ew.onError = onError
 
 	return writers, nil
 }

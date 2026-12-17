@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/at-wat/ebml-go/webm"
@@ -81,6 +82,9 @@ type WebmRecorder struct {
 	audioBuilder, videoBuilder     *samplebuilder.SampleBuilder
 	audioTimestamp, videoTimestamp time.Duration
 	span                           mediaSpan
+	// writeErr is the error that ended writing to the file, if any. It is
+	// set from the writers' goroutine, which may run while a push holds m.
+	writeErr atomic.Pointer[error]
 
 	// Keyframe tracking
 	seenKeyFrame            bool // Seen at least one keyframe
@@ -287,6 +291,8 @@ func (r *WebmRecorder) pushVideoAt(p *rtp.Packet, at time.Time, afterPadding boo
 		return
 	}
 
+	r.panicOnWriteError()
+
 	r.m.Lock()
 	codec := r.videoCodec
 	warn := codec.TakesSamples() && !r.warnedPerPacket
@@ -319,7 +325,17 @@ func (r *WebmRecorder) PushAudioAt(p *rtp.Packet, at time.Time) {
 		return
 	}
 
+	r.panicOnWriteError()
 	r.pushOpus(p, at)
+}
+
+// panicOnWriteError panics once a write to the file has failed, as openWriter
+// does when the file cannot be opened. The adapters recover it in their track
+// readers and report the capture failed.
+func (r *WebmRecorder) panicOnWriteError() {
+	if err := r.writeErr.Load(); err != nil {
+		panic(*err)
+	}
 }
 
 func (r *WebmRecorder) MediaSpan() (types.MediaSpan, bool) {
@@ -667,7 +683,12 @@ func (r *WebmRecorder) openWriter(width, height int, codecPrivate []byte) {
 	}
 
 	log.WithField("file", r.file).WithField("fileMode", r.fileMode).Debug("Opening file for writing")
-	writers, err := openContainer(r.file, r.fileMode, r.format, tracks, r.sorterPacketQueueSize)
+	session, file := r.ctx.Value("session"), r.file
+	writers, err := openContainer(file, r.fileMode, r.format, tracks, r.sorterPacketQueueSize,
+		func(err error) {
+			log.WithField("session", session).Errorf("Error writing %s: %v", file, err)
+			r.writeErr.Store(&err)
+		})
 
 	if err != nil {
 		// TODO review - panic is not the best choice here.
