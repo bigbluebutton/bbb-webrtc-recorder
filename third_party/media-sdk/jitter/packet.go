@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Modified for bbb-webrtc-recorder: third_party/README.md lists the changes.
+
 package jitter
 
 import (
@@ -25,6 +27,11 @@ type packet struct {
 	prev, next *packet
 	start, end bool
 	discont    bool
+	// scan is the last packet isComplete found to follow this one with no
+	// gap and no end. The next call starts there, so that a push does not
+	// walk the same packets again. It stays valid: packets leave only from
+	// the head, and push drops duplicates, so no packet lands inside a run.
+	scan *packet
 }
 
 func (b *Buffer) newPacket(pkt *rtp.Packet, receivedAt time.Time) *packet {
@@ -39,6 +46,7 @@ func (b *Buffer) newPacket(pkt *rtp.Packet, receivedAt time.Time) *packet {
 	p.prev = nil
 	p.next = nil
 	p.discont = false
+	p.scan = nil
 	p.start = b.depacketizer.IsPartitionHead(pkt.Payload)
 	p.end = b.depacketizer.IsPartitionTail(pkt.Marker, pkt.Payload)
 	p.extPacket = ExtPacket{receivedAt, pkt}
@@ -55,16 +63,18 @@ func (p *packet) isComplete() bool {
 		return true
 	}
 
-	for c := p; c.next != nil; c = c.next {
-		if c.next.extPacket.SequenceNumber != c.extPacket.SequenceNumber+1 {
-			return false
+	c := p
+	for {
+		if c.scan != nil {
+			c = c.scan
 		}
-		if c.next.end {
-			return true
+		follows := c.next != nil && c.next.extPacket.SequenceNumber == c.extPacket.SequenceNumber+1
+		if !follows || c.next.end {
+			p.scan = c
+			return follows
 		}
+		c = c.next
 	}
-
-	return false
 }
 
 func (b *Buffer) free(pkt *packet) {

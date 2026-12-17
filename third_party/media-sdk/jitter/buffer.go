@@ -425,6 +425,11 @@ func (b *Buffer) popHead() *packet {
 		b.tail = nil
 	} else {
 		b.head.prev = nil
+		// The new head is in c's run, so isComplete on it can start where c's
+		// stopped.
+		if c.scan != nil && c.scan != c {
+			b.head.scan = c.scan
+		}
 	}
 	return c
 }

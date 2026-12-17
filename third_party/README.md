@@ -26,6 +26,13 @@ Local changes:
 - `jitter/buffer.go`, `push`: a duplicate of a packet the buffer holds is
   dropped (`TestDuplicateOfABufferedPacketIsDropped`). Upstream keeps it,
   and its sample then expires incomplete.
+- `jitter/packet.go`, `isComplete`, and `jitter/buffer.go`, `popHead`: a
+  packet keeps how far `isComplete` found its run, and the next call
+  starts there (`TestPushCostDoesNotGrowWithBufferedPackets`,
+  `TestPopHeadPassesTheRunOn`,
+  `TestIsCompleteMatchesAFullWalk`). Upstream walks the whole run at each
+  push. With no marker to end a sample, that run is every packet
+  buffered.
 
 ## samplebuilder
 
