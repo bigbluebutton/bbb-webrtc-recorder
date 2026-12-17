@@ -433,10 +433,9 @@ func (r *WebmRecorder) flushAudio() {
 
 func (r *WebmRecorder) Close() time.Duration {
 	r.m.Lock()
-	ts := r.close()
-	r.m.Unlock()
+	defer r.m.Unlock()
 
-	return ts
+	return r.close()
 }
 
 func (r *WebmRecorder) initVideoStats() {

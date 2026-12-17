@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"time"
@@ -310,43 +311,7 @@ func (s *Session) handleStopRecording(c stopRecordingCommand) {
 		}()
 
 		s.stopped = true
-		var duration time.Duration
-		var span types.MediaSpan
-		var hasSpan bool
-
-		if !isInterfaceNil(s.livekit) {
-			// Reset state callbacks to avoid any potential race conditions or duplicated events.
-			s.livekit.SetConnectionStateCallback(func(state utils.ConnectionState) {})
-			s.livekit.SetFlowCallback(func(isFlowing bool, timestamp time.Duration, closed bool) {})
-			s.livekit.SetMediaStartCallback(func(start time.Time) {})
-			s.livekit.StopConstraints()
-			duration = s.livekit.Close()
-			span, hasSpan = s.recorder.MediaSpan()
-
-			// Take the stats after Close, so they include the frames written
-			// while closing.
-			stats := s.livekit.GetStats()
-			appstats.UpdateCaptureMetrics(stats)
-
-			// Write detailed stats to file if enabled
-			if s.statsWriter != nil {
-				fileStats := &appstats.StatsFileOutput{
-					CaptureStats:   stats,
-					StatsTimestamp: time.Now().Unix(),
-				}
-
-				if err := s.statsWriter.WriteStats(s.recorder.GetFilePath(), fileStats); err != nil {
-					log.WithError(err).Error("Failed to write recording stats")
-				}
-			}
-		}
-
-		if s.webrtc != nil {
-			// Reset state callbacks to avoid any potential race conditions or duplicated events.
-			s.webrtc.SetConnectionStateCallback(func(state utils.ConnectionState) {})
-			s.webrtc.SetFlowCallback(func(isFlowing bool, videoTimestamp time.Duration, closed bool) {})
-			duration = s.webrtc.Close()
-		}
+		duration, span, hasSpan := s.stopCapture()
 
 		ts := duration / time.Millisecond
 		var response *events.RecordingStopped
@@ -376,6 +341,55 @@ func (s *Session) handleStopRecording(c stopRecordingCommand) {
 		// commands stays open: callbacks and the server may still send on it.
 		close(s.done)
 	})
+}
+
+// stopCapture closes the capture and records its stats. It recovers a panic,
+// so that the session still reports the stop and leaves the server.
+func (s *Session) stopCapture() (duration time.Duration, span types.MediaSpan, hasSpan bool) {
+	defer func() {
+		if err := recover(); err != nil {
+			log.WithField("session", s.id).
+				WithField("error", err).
+				WithField("stack", string(debug.Stack())).
+				Error("Panic while stopping the capture")
+		}
+	}()
+
+	if !isInterfaceNil(s.livekit) {
+		// Reset state callbacks to avoid any potential race conditions or duplicated events.
+		s.livekit.SetConnectionStateCallback(func(state utils.ConnectionState) {})
+		s.livekit.SetFlowCallback(func(isFlowing bool, timestamp time.Duration, closed bool) {})
+		s.livekit.SetMediaStartCallback(func(start time.Time) {})
+		s.livekit.StopConstraints()
+		duration = s.livekit.Close()
+		span, hasSpan = s.recorder.MediaSpan()
+
+		// Take the stats after Close, so they include the frames written
+		// while closing.
+		stats := s.livekit.GetStats()
+		appstats.UpdateCaptureMetrics(stats)
+
+		// Write detailed stats to file if enabled
+		if s.statsWriter != nil {
+			fileStats := &appstats.StatsFileOutput{
+				CaptureStats:   stats,
+				StatsTimestamp: time.Now().Unix(),
+			}
+
+			if err := s.statsWriter.WriteStats(s.recorder.GetFilePath(), fileStats); err != nil {
+				log.WithError(err).Error("Failed to write recording stats")
+			}
+		}
+	}
+
+	if s.webrtc != nil {
+		// Reset state callbacks to avoid any potential race conditions or duplicated events.
+		s.webrtc.SetConnectionStateCallback(func(state utils.ConnectionState) {})
+		s.webrtc.SetFlowCallback(func(isFlowing bool, videoTimestamp time.Duration, closed bool) {})
+		duration = s.webrtc.Close()
+	}
+
+	return duration, span, hasSpan
 }
 
 // applyConstraint reports whether c changed the capture's video quality;
