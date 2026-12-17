@@ -33,6 +33,10 @@ Local changes:
   `TestIsCompleteMatchesAFullWalk`). Upstream walks the whole run at each
   push. With no marker to end a sample, that run is every packet
   buffered.
+- `jitter/buffer.go`, `popSample`: a sample's slice grows with its own
+  packets (`TestReleasingABacklogAllocatesPerSample`). Upstream sizes it
+  for every packet buffered, so a backlog of one-packet samples released
+  at once allocates in proportion to the square of its length.
 
 ## samplebuilder
 

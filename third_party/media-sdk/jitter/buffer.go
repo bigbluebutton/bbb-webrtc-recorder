@@ -397,7 +397,7 @@ func (b *Buffer) Flush() {
 }
 
 func (b *Buffer) popSample() []ExtPacket {
-	sample := make([]ExtPacket, 0, b.size)
+	var sample []ExtPacket
 	end := false
 	for !end {
 		c := b.popHead()
