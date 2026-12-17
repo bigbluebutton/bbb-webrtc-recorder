@@ -1,10 +1,13 @@
 package recorder
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/at-wat/ebml-go"
@@ -145,6 +148,45 @@ func TestOpenContainerFailsOnAMissingDirectory(t *testing.T) {
 	_, err := openContainer(filepath.Join(t.TempDir(), "missing", "x.webm"), 0o600, FormatWebM,
 		[]trackConfig{{codec: CodecOpus}}, 32, func(error) {})
 	assert.Error(t, err)
+}
+
+type failSecondWriter struct {
+	bytes.Buffer
+	writes int
+}
+
+func (w *failSecondWriter) Write(b []byte) (int, error) {
+	w.writes++
+	if w.writes == 2 {
+		return 0, errors.New("disk full")
+	}
+	return w.Buffer.Write(b)
+}
+
+func (w *failSecondWriter) Close() error { return nil }
+
+func TestErrorWriterReportsOneErrorAndWritesNothingAfterIt(t *testing.T) {
+	inner := &failSecondWriter{}
+	var errs []error
+	w := &errorWriter{WriteCloser: inner, onError: func(err error) { errs = append(errs, err) }}
+
+	for _, b := range []string{"ab", "cd", "ef"} {
+		n, err := w.Write([]byte(b))
+		require.NoError(t, err)
+		assert.Equal(t, len(b), n)
+	}
+	require.Len(t, errs, 1)
+	assert.EqualError(t, errs[0], "disk full")
+	assert.Equal(t, "ab", inner.String())
+}
+
+func TestOpenContainerFailsOnAHeaderWriteError(t *testing.T) {
+	if _, err := os.Stat("/dev/full"); err != nil {
+		t.Skip("no /dev/full")
+	}
+	_, err := openContainer("/dev/full", 0o600, FormatWebM, []trackConfig{{codec: CodecOpus}}, 32,
+		func(error) { assert.Fail(t, "onError called for the header") })
+	assert.ErrorIs(t, err, syscall.ENOSPC)
 }
 
 func TestFormatExtension(t *testing.T) {

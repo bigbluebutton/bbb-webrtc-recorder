@@ -3,12 +3,14 @@ package recorder
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1220,4 +1222,90 @@ func TestWebmRecorderCloseUnlocksWhenItPanics(t *testing.T) {
 	case <-time.After(time.Second):
 		require.Fail(t, "GetStats still waits for the lock")
 	}
+}
+
+// A write that fails after the file header ends the recording, not the
+// process. The next push panics with the error on its caller's goroutine,
+// where it can be recovered, and Close returns.
+func TestWebmRecorderWriteErrorFailsTheNextPush(t *testing.T) {
+	// The file is a pipe. Once its reader closes it, a write fails with
+	// EPIPE, as one to a full disk fails with ENOSPC.
+	file := filepath.Join(t.TempDir(), "camera.webm")
+	require.NoError(t, syscall.Mkfifo(file, 0o600))
+	opened, closeReader := make(chan struct{}), make(chan struct{})
+	go func() {
+		f, err := os.Open(file)
+		if !assert.NoError(t, err) {
+			return
+		}
+		close(opened)
+		// Reading keeps a small pipe from filling up and blocking the pushes.
+		go func() { _, _ = io.Copy(io.Discard, f) }()
+		<-closeReader
+		assert.NoError(t, f.Close())
+	}()
+
+	tr, err := corpus.GenerateVP8(corpus.VP8Options{FPS: 30, Frames: 3000, KeyInterval: 30})
+	require.NoError(t, err)
+	var packets []*rtp.Packet
+	for _, r := range tr.Records {
+		if p := r.Packet(); p != nil {
+			packets = append(packets, p)
+		}
+	}
+	rec := NewWebmRecorder(file, 0o600, 256, 32, true, false)
+	rec.SetHasVideo(true)
+
+	// The first key frame opens the file and writes the header.
+	for _, p := range packets[:100] {
+		rec.PushVideo(p)
+	}
+	select {
+	case <-opened:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the file was not opened")
+	}
+	close(closeReader)
+
+	var failed any
+	for _, p := range packets[100:] {
+		func() {
+			defer func() { failed = recover() }()
+			rec.PushVideo(p)
+		}()
+		if failed != nil {
+			break
+		}
+	}
+	require.NotNil(t, failed, "no push failed")
+	err, ok := failed.(error)
+	require.True(t, ok, "panic value %v", failed)
+	assert.ErrorIs(t, err, syscall.EPIPE)
+
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		rec.Close()
+	}()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "Close did not return")
+	}
+}
+
+func TestWebmRecorderPushesPanicAfterAWriteError(t *testing.T) {
+	rec := NewWebmRecorder(filepath.Join(t.TempDir(), "camera.webm"), 0o600, 256, 32, true, false)
+	rec.SetHasAudio(true)
+	rec.SetHasVideo(true)
+	writeErr := errors.New("disk full")
+	rec.writeErr.Store(&writeErr)
+
+	p := &rtp.Packet{Header: rtp.Header{SequenceNumber: 1}, Payload: []byte{0x10}}
+	assert.PanicsWithError(t, "disk full", func() { rec.PushVideo(p) })
+	assert.PanicsWithError(t, "disk full", func() { rec.PushAudioAt(p, time.Now()) })
+	require.NoError(t, rec.SetVideoCodec(CodecVP9))
+	assert.PanicsWithError(t, "disk full", func() {
+		rec.PushVideoSample(VideoSample{Packets: []ArrivedPacket{{Packet: p, At: time.Now()}}})
+	})
 }
