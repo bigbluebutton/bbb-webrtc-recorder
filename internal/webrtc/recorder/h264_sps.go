@@ -247,6 +247,13 @@ func parseH264SPS(nal []byte) (h264SPS, error) {
 	return s, nil
 }
 
+// The most parameter sets that avcC can count: 5 bits for the SPSs, 8 for the
+// PPSs.
+const (
+	avcCMaxSPS = 31
+	avcCMaxPPS = 255
+)
+
 // h264CodecPrivate builds the avcC record (AVCDecoderConfigurationRecord,
 // ISO/IEC 14496-15 5.3.3.1) that Matroska's V_MPEG4/ISO/AVC CodecPrivate holds.
 // Blocks then carry 4-byte NAL unit lengths.
@@ -254,9 +261,8 @@ func h264CodecPrivate(sps, pps [][]byte) ([]byte, error) {
 	if len(sps) == 0 || len(pps) == 0 {
 		return nil, fmt.Errorf("avcC needs an SPS and a PPS, got %d and %d", len(sps), len(pps))
 	}
-	// numOfSequenceParameterSets has 5 bits.
-	if len(sps) > 31 || len(pps) > 255 {
-		return nil, fmt.Errorf("avcC holds at most 31 SPS and 255 PPS, got %d and %d", len(sps), len(pps))
+	if len(sps) > avcCMaxSPS || len(pps) > avcCMaxPPS {
+		return nil, fmt.Errorf("avcC holds at most %d SPS and %d PPS, got %d and %d", avcCMaxSPS, avcCMaxPPS, len(sps), len(pps))
 	}
 	if len(sps[0]) < 4 {
 		return nil, fmt.Errorf("SPS of %d bytes is too short", len(sps[0]))

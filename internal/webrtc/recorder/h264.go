@@ -286,7 +286,7 @@ func (b *h264UnitBuilder) pushFUA(payload []byte) error {
 			return err
 		}
 		binary.BigEndian.PutUint32(b.unit.data[at:], uint32(n))
-		b.note(b.fuType, at)
+		return b.note(b.fuType, at)
 	}
 	return nil
 }
@@ -314,8 +314,7 @@ func (b *h264UnitBuilder) appendNAL(nal []byte) error {
 	at := len(b.unit.data)
 	b.unit.data = binary.BigEndian.AppendUint32(b.unit.data, uint32(len(nal)))
 	b.unit.data = append(b.unit.data, nal...)
-	b.note(t, at)
-	return nil
+	return b.note(t, at)
 }
 
 // h264CheckSliceHeader refuses a slice NAL unit that has no byte for its
@@ -327,8 +326,9 @@ func h264CheckSliceHeader(t byte, n int) error {
 	return nil
 }
 
-// note records a kept NAL unit of type t whose length prefix is at offset at.
-func (b *h264UnitBuilder) note(t byte, at int) {
+// note records a kept NAL unit of type t whose length prefix is at offset at,
+// and refuses more parameter sets than avcC can hold.
+func (b *h264UnitBuilder) note(t byte, at int) error {
 	switch t {
 	case h264NALSlice:
 		b.unit.slice = true
@@ -339,6 +339,12 @@ func (b *h264UnitBuilder) note(t byte, at int) {
 	case h264NALPPS:
 		b.ppsAt = append(b.ppsAt, at)
 	}
+	// finish keeps a []byte for each parameter set: far more memory than a
+	// tiny one's bytes.
+	if len(b.spsAt) > avcCMaxSPS || len(b.ppsAt) > avcCMaxPPS {
+		return fmt.Errorf("%w: over %d SPS or %d PPS", errAvcCKeyFrame, avcCMaxSPS, avcCMaxPPS)
+	}
+	return nil
 }
 
 func (b *h264UnitBuilder) finish() (h264AccessUnit, error) {

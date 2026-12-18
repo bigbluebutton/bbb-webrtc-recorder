@@ -315,7 +315,7 @@ func TestWebmRecorderH264WarnsOnceOfEachRefusedKeyFrame(t *testing.T) {
 			"Discarding invalid video/h264 frame: IDR at timestamp 6001: invalid dimensions: 8208x8192",
 			"Discarding invalid video/h264 frame: IDR at timestamp 18001: unknown dimensions: SPS: read past the end",
 			"Discarding invalid video/h264 frame: IDR at timestamp 24001: unsupported pixel format: chroma_format_idc 1, bit depths 16/8",
-			"Discarding invalid video/h264 frame: IDR at timestamp 30001: parameter sets avcC cannot hold: avcC holds at most 31 SPS and 255 PPS, got 32 and 1",
+			"Discarding invalid video/h264 frame: H.264 access unit at timestamp 30001, sequence number 8: parameter sets avcC cannot hold: over 31 SPS or 255 PPS",
 		}, logged, "blank key frames and the cut frame stay at Debug")
 		assert.Equal(t, map[string]int{"routine": 3, "invalid": 9}, rec.GetStats().Video.DiscardedFrames,
 			"the cut frame and two blank frames, then each refused key frame")
