@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,6 +114,44 @@ func TestWebmRecorderWritesVP9ToWebM(t *testing.T) {
 		assert.Zero(t, req.count())
 		assert.Equal(t, []string{"video/vp9"}, rec.Codecs())
 	})
+}
+
+func TestWebmRecorderVP9SampleCostPerPictureIsFlat(t *testing.T) {
+	costPerPicture := func(pictures int) time.Duration {
+		best := time.Duration(math.MaxInt64)
+		for range 3 {
+			rec, _ := newVP9Recorder(t)
+			sample := VideoSample{Follows: true}
+			for i := range pictures {
+				frame := vp9Inter.bytes()
+				if i == 0 {
+					frame = vp9Key.bytes()
+				}
+				sample.Packets = append(sample.Packets, ArrivedPacket{
+					Packet: &rtp.Packet{
+						Header: rtp.Header{
+							SequenceNumber: uint16(i),
+							Timestamp:      uint32(i * 6000),
+							SSRC:           1234,
+							Marker:         i == pictures-1,
+						},
+						Payload: vp9Packetize(1200, frame)[0],
+					},
+					At: time.Now(),
+				})
+			}
+
+			start := time.Now()
+			rec.PushVideoSample(sample)
+			best = min(best, time.Since(start))
+			rec.Close()
+		}
+
+		return best / time.Duration(pictures)
+	}
+
+	few, many := costPerPicture(1000), costPerPicture(16000)
+	require.Less(t, many, 2*few, "a picture costs %v in a sample of 1000, %v in one of 16000", few, many)
 }
 
 func TestWebmRecorderVP9WaitsForAKeyPictureAfterALostOne(t *testing.T) {
