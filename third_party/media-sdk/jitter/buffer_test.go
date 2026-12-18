@@ -20,6 +20,7 @@ package jitter
 import (
 	"math"
 	"math/rand"
+	"runtime"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -463,6 +464,29 @@ func TestIsCompleteMatchesAFullWalk(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A sample's slice holds its own packets, not room for every packet buffered.
+// Behind a gap, a buffer can release thousands of samples at once.
+func TestReleasingABacklogAllocatesPerSample(t *testing.T) {
+	const backlog = 2000
+	b := NewBuffer(&testDepacketizer{}, time.Hour, func([]ExtPacket) {})
+	defer b.Close()
+	s := newTestStream()
+	b.Push(s.gen(true, true))
+	missing := s.gen(true, true)
+	for range backlog {
+		b.Push(s.gen(true, true))
+	}
+	require.Equal(t, backlog, b.Size())
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	b.Push(missing)
+	runtime.ReadMemStats(&after)
+	require.Zero(t, b.Size())
+	allocated := after.TotalAlloc - before.TotalAlloc
+	require.Less(t, allocated, uint64(backlog*256), "%d bytes for %d one-packet samples", allocated, backlog+1)
 }
 
 func checkSample(t *testing.T, out chan []ExtPacket, expected int) {
