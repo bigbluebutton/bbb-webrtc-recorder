@@ -840,6 +840,24 @@ func TestH264KeyFrameRefusesSPSBrowsersDoNotSend(t *testing.T) {
 	}
 }
 
+func TestH264AccessUnitHoldsNoMoreParameterSetsThanAvcC(t *testing.T) {
+	au0, delta := testAU(t, 0), testAU(t, 1)[1]
+	for _, tt := range []struct {
+		name  string
+		nal   []byte
+		limit int
+	}{{"SPS", au0[1], avcCMaxSPS}, {"PPS", au0[2], avcCMaxPPS}} {
+		unit := append(slices.Repeat([][]byte{tt.nal}, tt.limit), delta)
+		_, err := h264Frames((&h264TestSample{seq: 1}).add(1000, h264Packetize(unit, 1200)...).packets)
+		require.NoError(t, err, tt.name)
+
+		unit = append([][]byte{tt.nal}, unit...)
+		frames, err := h264Frames((&h264TestSample{seq: 1}).add(1000, h264Packetize(unit, 1200)...).packets)
+		require.ErrorIs(t, err, errAvcCKeyFrame, tt.name)
+		assert.Equal(t, []videoFrame{{lost: true, err: err}}, frames, tt.name)
+	}
+}
+
 // h264Frames still returns the delta frame after the refused one; the
 // writer drops it until a key frame.
 func TestH264FramesLosesADeltaFrameWhoseSPSIsRefused(t *testing.T) {
