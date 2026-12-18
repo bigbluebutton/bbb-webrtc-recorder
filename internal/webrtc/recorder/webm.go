@@ -240,11 +240,7 @@ func (r *WebmRecorder) GetStats() *types.RecorderStats {
 				time.Duration(stats.Audio.TotalSamples)
 		}
 
-		if stats.Audio.RTPDiscontInfo.Count > 0 {
-			stats.Audio.RTPDiscontInfo.AvgGap = uint16(
-				stats.Audio.RTPDiscontInfo.TotalGap / uint16(stats.Audio.RTPDiscontInfo.Count),
-			)
-		}
+		setAvgGap(&stats.Audio.RTPDiscontInfo)
 	}
 
 	if stats.Video != nil {
@@ -260,20 +256,19 @@ func (r *WebmRecorder) GetStats() *types.RecorderStats {
 				time.Duration(stats.Video.TotalSamples)
 		}
 
-		if stats.Video.RTPDiscontInfo.Count > 0 {
-			stats.Video.RTPDiscontInfo.AvgGap = uint16(
-				stats.Video.RTPDiscontInfo.TotalGap / uint16(stats.Video.RTPDiscontInfo.Count),
-			)
-		}
-
-		if stats.Video.VP8PicIDDiscontInfo.Count > 0 {
-			stats.Video.VP8PicIDDiscontInfo.AvgGap = uint16(
-				stats.Video.VP8PicIDDiscontInfo.TotalGap / uint16(stats.Video.VP8PicIDDiscontInfo.Count),
-			)
-		}
+		setAvgGap(&stats.Video.RTPDiscontInfo)
+		setAvgGap(&stats.Video.VP8PicIDDiscontInfo)
 	}
 
 	return &stats
+}
+
+// setAvgGap divides in int because Count can pass 65535: uint16(Count)
+// wraps, and is 0 at 65536.
+func setAvgGap(d *types.DiscontinuityInfo) {
+	if d.Count > 0 {
+		d.AvgGap = uint16(int(d.TotalGap) / d.Count)
+	}
 }
 
 func (r *WebmRecorder) PushVideo(p *rtp.Packet) {
