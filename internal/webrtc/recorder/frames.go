@@ -248,9 +248,16 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 
 	r.initVideoStats()
 
+	// arrivals holds when the earliest packet of each RTP timestamp arrived.
+	// A sample with no marker can hold thousands of frames, so it is built
+	// in one pass.
+	arrivals := make(map[uint32]time.Time, 1)
 	packets := make([]*rtp.Packet, 0, len(s.Packets))
 	for _, p := range s.Packets {
 		r.span.arrived(p.Timestamp, p.At)
+		if at := arrivals[p.Timestamp]; at.IsZero() || p.At.Before(at) {
+			arrivals[p.Timestamp] = p.At
+		}
 		packets = append(packets, p.Packet)
 	}
 
@@ -276,7 +283,7 @@ func (r *WebmRecorder) PushVideoSample(s VideoSample) {
 			continue
 		}
 
-		r.writeVideoFrame(f, ssrc, arrivalOf(s.Packets, f.timestamp))
+		r.writeVideoFrame(f, ssrc, arrivals[f.timestamp])
 	}
 
 	if err != nil {
@@ -439,19 +446,6 @@ func (r *WebmRecorder) ticksBetween(from, to time.Time) uint64 {
 	}
 
 	return uint64(to.Sub(from)/time.Microsecond) * uint64(r.videoCodec.ClockRate) / 1e6
-}
-
-// arrivalOf returns when the earliest packet of the frame at RTP timestamp
-// ts arrived.
-func arrivalOf(packets []ArrivedPacket, ts uint32) time.Time {
-	var at time.Time
-	for _, p := range packets {
-		if p.Timestamp == ts && (at.IsZero() || p.At.Before(at)) {
-			at = p.At
-		}
-	}
-
-	return at
 }
 
 func (r *WebmRecorder) ticksToTime(ticks uint64) time.Duration {
