@@ -360,6 +360,111 @@ func TestDuplicateOfABufferedPacketIsDropped(t *testing.T) {
 	}
 }
 
+// With no marker, any packet can start a sample that never ends. The first
+// one stays at the head until it expires, with every packet behind it. A
+// push must not walk all of them.
+func TestPushCostDoesNotGrowWithBufferedPackets(t *testing.T) {
+	pushCost := func(buffered int) time.Duration {
+		b := NewBuffer(&testDepacketizer{}, time.Hour, func([]ExtPacket) {})
+		defer b.Close()
+		s := newTestStream()
+		const pushes, rounds = 100, 5
+		packets := make([]*rtp.Packet, buffered+pushes*rounds)
+		for i := range packets {
+			packets[i] = s.gen(true, false)
+		}
+
+		for _, p := range packets[:buffered] {
+			b.Push(p)
+		}
+		best := time.Duration(math.MaxInt64)
+		for r := range rounds {
+			start := time.Now()
+			for _, p := range packets[buffered+r*pushes:][:pushes] {
+				b.Push(p)
+			}
+			best = min(best, time.Since(start))
+		}
+		return best / pushes
+	}
+
+	few, many := pushCost(500), pushCost(16000)
+	require.Less(t, many, 4*few, "a push costs %v with 500 packets buffered, %v with 16000", few, many)
+}
+
+func TestPopHeadPassesTheRunOn(t *testing.T) {
+	b := NewBuffer(&testDepacketizer{}, time.Hour, func([]ExtPacket) {})
+	defer b.Close()
+	s := newTestStream()
+	for range 10 {
+		b.Push(s.gen(true, false))
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	require.False(t, b.head.isComplete())
+	require.Same(t, b.tail, b.head.scan)
+	b.popHead()
+	require.Same(t, b.tail, b.head.scan)
+}
+
+// isComplete answers as a walk through every packet would. The pushes
+// reorder, repeat and leave out packets, and some packets expire.
+func TestIsCompleteMatchesAFullWalk(t *testing.T) {
+	walk := func(p *packet) bool {
+		if !p.start {
+			return false
+		}
+		if p.end {
+			return true
+		}
+		for c := p; c.next != nil; c = c.next {
+			if c.next.extPacket.SequenceNumber != c.extPacket.SequenceNumber+1 {
+				return false
+			}
+			if c.next.end {
+				return true
+			}
+		}
+		return false
+	}
+
+	for seed := range int64(20) {
+		synctest.Test(t, func(t *testing.T) {
+			rng := rand.New(rand.NewSource(seed))
+			b := NewBuffer(&testDepacketizer{}, 100*time.Millisecond, func([]ExtPacket) {})
+			defer b.Close()
+			base := uint16(rng.Uint32())
+
+			for i := range 2000 {
+				p := &rtp.Packet{
+					Header: rtp.Header{
+						SequenceNumber: base + uint16(i/2+rng.Intn(24)),
+						Marker:         rng.Intn(8) == 0,
+					},
+					Payload: make([]byte, len(headerBytes)),
+				}
+				if rng.Intn(3) == 0 {
+					copy(p.Payload, headerBytes)
+				}
+				b.PushAt(p, time.Now())
+
+				b.mu.Lock()
+				for c := b.head; c != nil; c = c.next {
+					if c.isComplete() != walk(c) {
+						b.mu.Unlock()
+						require.FailNow(t, "isComplete differs from a walk", "seed %d, push %d", seed, i)
+					}
+				}
+				b.mu.Unlock()
+				if rng.Intn(8) == 0 {
+					time.Sleep(time.Duration(rng.Intn(60)) * time.Millisecond)
+				}
+			}
+		})
+	}
+}
+
 func checkSample(t *testing.T, out chan []ExtPacket, expected int) {
 	select {
 	case sample := <-out:
