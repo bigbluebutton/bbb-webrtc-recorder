@@ -122,8 +122,8 @@ func (b *trackBuffer) pushSamples(pkt *rtp.Packet, now time.Time) []bufferSample
 	}
 	b.mu.Unlock()
 
-	// The jitter buffer keeps duplicates, and popping the second copy
-	// underflows its loss count by 65535. RTX probes resend recent packets.
+	// The jitter buffer reports a duplicate of a packet it has released as a
+	// loss. RTX probes resend recent packets.
 	if !b.seen.duplicate(pkt.SequenceNumber) {
 		if b.gaps != nil {
 			b.gaps.add(pkt.SequenceNumber, now)

@@ -12,8 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Modified for bbb-webrtc-recorder: dropIncomplete also drops a head packet
-// that arrived exactly at the expiry. See third_party/README.md.
+// Modified for bbb-webrtc-recorder: third_party/README.md lists the changes.
 
 package jitter
 
@@ -233,6 +232,9 @@ func (b *Buffer) push(pkt *rtp.Packet, receivedAt time.Time) {
 
 	switch {
 	case beforeHead && withinHeadRange:
+		if b.duplicate(p, b.head) {
+			return
+		}
 		// prepend
 		p.discont = discont && p.start
 		b.head.prev = p
@@ -250,6 +252,9 @@ func (b *Buffer) push(pkt *rtp.Packet, receivedAt time.Time) {
 		for c := b.tail.prev; c != nil; c = c.prev {
 			discont = !withinRange(pkt.SequenceNumber, c.extPacket.SequenceNumber)
 			if !before(pkt.SequenceNumber, c.extPacket.SequenceNumber) || discont {
+				if b.duplicate(p, c.next) {
+					return
+				}
 				// insert after c
 				p.discont = discont && p.start
 				p.prev = c
@@ -265,6 +270,9 @@ func (b *Buffer) push(pkt *rtp.Packet, receivedAt time.Time) {
 		for c := b.head.next; c != nil; c = c.next {
 			discont = !withinRange(pkt.SequenceNumber, c.extPacket.SequenceNumber)
 			if before(pkt.SequenceNumber, c.extPacket.SequenceNumber) || discont {
+				if b.duplicate(p, c) {
+					return
+				}
 				// insert before c
 				p.prev = c.prev
 				p.next = c
@@ -281,6 +289,17 @@ func (b *Buffer) push(pkt *rtp.Packet, receivedAt time.Time) {
 		b.tail.next = p
 		b.tail = p
 	}
+}
+
+// duplicate frees p and reports true if p has the sequence number of next,
+// the packet it would be inserted before. A kept duplicate would split its
+// sample, which then could never be complete.
+func (b *Buffer) duplicate(p, next *packet) bool {
+	if p.extPacket.SequenceNumber != next.extPacket.SequenceNumber {
+		return false
+	}
+	b.free(p)
+	return true
 }
 
 // popReady pushes all ready samples to the out channel

@@ -23,6 +23,9 @@ Local changes:
 - `jitter/packet.go`, `newPacket`: upstream's 1420485, applied verbatim. A
   recycled packet entry starts with its `discont` flag cleared, so a frame
   behind an open gap is not released as the start of a new stream.
+- `jitter/buffer.go`, `push`: a duplicate of a packet the buffer holds is
+  dropped (`TestDuplicateOfABufferedPacketIsDropped`). Upstream keeps it,
+  and its sample then expires incomplete.
 
 ## samplebuilder
 
