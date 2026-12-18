@@ -14,6 +14,7 @@ import (
 
 	"github.com/at-wat/ebml-go/mkvcore"
 	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/corpus"
+	"github.com/bigbluebutton/bbb-webrtc-recorder/internal/types"
 	"github.com/pion/rtp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1169,4 +1170,30 @@ func TestWebmRecorderGetStatsReturnsACopy(t *testing.T) {
 	second := rec.GetStats().Video
 	assert.Equal(t, 30, second.WrittenSamples)
 	assert.Equal(t, frameSize, second.AvgFrameSizeBytes)
+}
+
+func TestWebmRecorderGetStatsDoesNotPanicAtAnyGapCount(t *testing.T) {
+	for _, tt := range []struct {
+		count      int
+		totalGap   uint16
+		wantAvgGap uint16
+	}{
+		{count: 4, totalGap: 10, wantAvgGap: 2},
+		{count: 1 << 16, totalGap: 65535, wantAvgGap: 0},
+		{count: 1<<16 + 1, totalGap: 65535, wantAvgGap: 0},
+	} {
+		rec := NewWebmRecorder(filepath.Join(t.TempDir(), "camera.webm"), 0o600, 256, 32, true, false)
+		rec.initAudioStats()
+		rec.initVideoStats()
+		gaps := types.DiscontinuityInfo{Count: tt.count, TotalGap: tt.totalGap}
+		rec.stats.Audio.RTPDiscontInfo = gaps
+		rec.stats.Video.RTPDiscontInfo = gaps
+		rec.stats.Video.VP8PicIDDiscontInfo = gaps
+
+		var stats *types.RecorderStats
+		require.NotPanics(t, func() { stats = rec.GetStats() }, "count %d", tt.count)
+		assert.Equal(t, tt.wantAvgGap, stats.Audio.RTPDiscontInfo.AvgGap, "count %d", tt.count)
+		assert.Equal(t, tt.wantAvgGap, stats.Video.RTPDiscontInfo.AvgGap, "count %d", tt.count)
+		assert.Equal(t, tt.wantAvgGap, stats.Video.VP8PicIDDiscontInfo.AvgGap, "count %d", tt.count)
+	}
 }
