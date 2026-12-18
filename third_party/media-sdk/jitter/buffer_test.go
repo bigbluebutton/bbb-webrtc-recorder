@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Modified for bbb-webrtc-recorder: adds TestIncompleteExpiresAtDeadline. See
-// third_party/README.md.
+// Modified for bbb-webrtc-recorder: adds tests of the local changes, which
+// third_party/README.md lists.
 
 package jitter
 
@@ -325,6 +325,38 @@ func TestIncompleteExpiresAtDeadline(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		require.FailNow(t, "incomplete sample never expired")
+	}
+}
+
+// A sample with a duplicate packet is released whole, without the duplicate.
+func TestDuplicateOfABufferedPacketIsDropped(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		packets int // in the sample
+		dup     int // the index of the packet pushed twice
+	}{
+		{"first packet", 3, 0},
+		{"last packet buffered", 3, 1},
+		{"packet far from the last", 3100, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out := make(chan []ExtPacket, 1)
+			b := NewBuffer(&testDepacketizer{}, testBufferLatency, chanFunc(t, out))
+			defer b.Close()
+			s := newTestStream()
+			sample := make([]*rtp.Packet, tt.packets)
+			for i := range sample {
+				sample[i] = s.gen(i == 0, i == len(sample)-1)
+			}
+
+			for _, p := range sample[:len(sample)-1] {
+				b.Push(p)
+			}
+			b.Push(sample[tt.dup])
+			b.Push(sample[len(sample)-1])
+			checkSample(t, out, tt.packets)
+			require.Zero(t, b.Size())
+		})
 	}
 }
 
