@@ -25,7 +25,9 @@ go build -o bbb-webrtc-recorder -gcflags=all="-N -l" ./cmd/bbb-webrtc-recorder
 
 ```bash
 # Unit tests with -race, plus the vendored copies in third_party/, each its own
-# module (go.mod `replace`) that ./... skips. CI runs the same, so a race fails the job.
+# module (go.mod `replace`) that ./... skips. The copies run twice: with the versions
+# in their own go.mod, and with those the recorder builds them with. CI runs the same,
+# so a race fails the job.
 # Recorder tests that call requireFFmpeg need ffmpeg and ffprobe on PATH.
 # The AV1 decode test also needs ffmpeg's libdav1d decoder (oracle.AV1Decoder).
 # They skip without them unless FFMPEG_REQUIRED=1, which CI sets. CI runs these
