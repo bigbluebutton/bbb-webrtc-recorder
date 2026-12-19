@@ -203,7 +203,7 @@ build and `window.e2eRoom` the peer's connected `Room`.
 
 ## Running locally
 
-You need Go (the version in `go.mod`), `livekit-server` 1.13.7 and
+You need Go (the version in `go.mod`), `livekit-server` 1.14.1 and
 `redis-server`.
 
 ```sh
@@ -250,13 +250,16 @@ ffmpeg 6.1.
 An H.264 recording is Matroska, `.mkv`, and the oracle reads it as it reads
 a WebM.
 
-Run them on LiveKit 1.13.7 as well as on a newer one. Only 1.13.5 to 1.13.9
-give the padding a payload, so only there can the flowing scenarios catch
-padding that starts the flowing state.
+CI runs them on LiveKit 1.14.1. After a change to how the recorder handles
+padding or blank frames, run them and the VP8 flowing scenario on 1.13.7 too:
+
+- Only LiveKit 1.13.5 to 1.13.9 give padding a payload. Only there can the
+  flowing scenarios catch padding that starts the flowing state.
+- Only LiveKit before 1.14 sends the recorder blank video frames.
 
 ```sh
 LIVEKIT_SERVER_BIN=/path/to/livekit-server-1.13.7 E2E_FFMPEG_REQUIRED=1 \
-  go test -tags e2e -timeout 25m -run 'H264|VP9|AV1|TestStartResponseNamesTheCodec' -count=3 -v ./tests/e2e/...
+  go test -tags e2e -timeout 25m -run 'H264|VP9|AV1|Flowing|TestStartResponseNamesTheCodec' -count=3 -v ./tests/e2e/...
 
 # Chromium's OpenH264, libvpx and libaom, in browser mode
 E2E_BROWSER=1 E2E_FFMPEG_REQUIRED=1 \
@@ -435,7 +438,7 @@ The NACK scenario's warning holds: do this only on a disposable machine.
 Chromium also runs as root here, without its sandbox.
 
 The blackouts' lengths, in `browserNetemCases`, come from livekit-server
-1.13.7's ICE and participant timers. A LiveKit bump must check them again.
+1.14.1's ICE and participant timers. A LiveKit bump must check them again.
 The test logs livekit-server's ICE states and participant closes, and
 livekit-client's reconnect events, to show which timer fired.
 
@@ -461,7 +464,7 @@ suite with it.
 
 The e2e job runs on `ubuntu-24.04`, and fails unless its ffmpeg is 6.1, the one
 BBB 4.0 and 4.1 run. It sets up Go from `go.mod` and downloads `livekit-server`
-1.13.7 from
+1.14.1 from
 the official GitHub release, checking it against a pinned sha256. The tarball
 is cached under that version and checksum, and checked again on a cache hit.
 It installs `redis-server` and `ffmpeg` from apt, stops Redis's system

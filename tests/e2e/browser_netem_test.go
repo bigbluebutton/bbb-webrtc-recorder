@@ -38,8 +38,8 @@ const (
 	// dispatch and Redis, under -race too.
 	brwNetemNotFlowingSlack = 100 * time.Millisecond
 	// Chromium sends a microphone packet every 20 ms, and can send one late.
-	// So its last packet comes within 50 ms before a blackout. LiveKit's
-	// timers count from that packet.
+	// So its last packet comes within 50 ms before a blackout. The
+	// publisher PC's ICE timers count from that packet.
 	brwNetemLastPacket = 50 * time.Millisecond
 	// LiveKit's RED receiver recovers up to two earlier Opus frames from the
 	// first packet after a gap. One more frame allows for the drop window's
@@ -53,11 +53,12 @@ const (
 	// after it is checked.
 	brwNetemPostCut = 10 * time.Second
 
-	// livekit-server closes a participant 20 s after its last packet: ICE
-	// fails at 15 s, then disconnectCleanupDuration (5 s) runs. Each PC's
-	// failure restarts that timer, so the close follows the publisher PC's,
-	// which fails last.
-	brwNetemParticipantTimeout = 20*time.Second - brwNetemLastPacket
+	// livekit-server closes a participant 20 s after the last packet of the
+	// PC that fails first: 15 s for ICE, then 5 s of
+	// disconnectCleanupDuration. The subscriber PC gets only an ICE check
+	// every 2 s, so its last packet can come 2 s before a blackout.
+	// brwNetemLastPacket leaves margin for a late check.
+	brwNetemParticipantTimeout = 18*time.Second - brwNetemLastPacket
 	// From the old tracks' unlisting to their recordingStopped: the
 	// follower's poll, Close's 2 s wait for the track readers, and margin.
 	brwNetemStopWithin = 5 * time.Second
@@ -78,7 +79,7 @@ const (
 	brwNetemMinDelay    = 15 * time.Millisecond
 	brwNetemDelaySpread = 20 * time.Millisecond
 
-	// pion/ice in livekit-server 1.13.7 checks every 2 s, goes disconnected
+	// pion/ice in livekit-server 1.14.1 checks every 2 s, goes disconnected
 	// after 10 s with no packet and failed after 15 s.
 	brwNetemICEDisconnected = 10 * time.Second
 )
@@ -125,7 +126,7 @@ var browserNetemCases = []browserNetemCase{
 		blackout: 13500 * time.Millisecond, resumeWithin: 30 * time.Second, iceDisconnects: true,
 	},
 	{
-		// LiveKit closes the participant at 20-22 s, before the link returns,
+		// LiveKit closes the participant at 18-22 s, before the link returns,
 		// so the resume gets a leave and livekit-client reconnects fully.
 		name: "blackout past the participant timeout", base: []string{"loss", "0%"}, profile: "low",
 		blackout: 25 * time.Second, reconnect: true,
