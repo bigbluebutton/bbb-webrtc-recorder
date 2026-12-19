@@ -7,7 +7,7 @@
     "node": ">=22.22"
   },
   "dependencies": {
-    "livekit-client": "2.22.3",
+    "livekit-client": "2.26.3",
     "playwright": "1.64.1"
   }
 }
