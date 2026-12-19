@@ -367,8 +367,7 @@ Sample loss, key-frame requests, codec changes and timestamps work as for
 ### Known limits
 
 - **Publish options.** Without `scalabilityMode: 'L1T3'`, cameras are recorded
-  small, and screen shares at a low frame rate. See "Codecs and file formats"
-  in the README.
+  small. See "Codecs and file formats" in the README.
 - **SVC and packet loss.** When an SVC publisher loses packets, LiveKit 1.13.7
   leaves holes in the sequence numbers that nothing fills. At each one, the
   recorder skips pictures until the next key picture: with 3 % loss, a test
