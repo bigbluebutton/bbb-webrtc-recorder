@@ -20,7 +20,7 @@ import (
 )
 
 // The signal-drop scenarios cut the recorder's signalling connection to
-// livekit-server and pin what server-sdk-go v2.18.1 then does. It makes a
+// livekit-server and pin what server-sdk-go v2.20.1 then does. It makes a
 // single resume attempt: a cut whose redial is accepted resumes the session in
 // place, and a refused redial makes the SDK fall back to a full reconnect that
 // closes the peer connections, so each session stops as "closed" and the SFU's
@@ -99,7 +99,7 @@ func TestSignalCutResumesInPlace(t *testing.T) {
 	require.NoError(t, err)
 	delta := after.Delta(base)
 
-	// Pinned: one OnReconnecting and one OnReconnected per session.
+	// Pinned: one OnSignalReconnecting and one OnReconnected per session.
 	assert.Equal(t, len(r.tracks), int(delta.Sum(metricReconnecting, nil)), metricReconnecting)
 	assert.Equal(t, len(r.tracks), int(delta.Sum(metricReconnected, nil)), metricReconnected)
 	assert.GreaterOrEqual(t, r.proxy.Accepted()-accepted, len(r.tracks), "resume dials through the proxy")
@@ -303,8 +303,9 @@ func TestSignalRefusedSplitsFile(t *testing.T) {
 	require.NoError(t, err)
 	delta := after.Delta(base)
 
-	// Pinned: the fallback fires OnReconnecting once per session, and the
-	// session closes the room before the SDK's restart can get through.
+	// Pinned: one reconnect counted per session, though the resume and the
+	// fallback may each report one. The session closes the room before the
+	// SDK's restart can get through.
 	assert.Equal(t, len(r.tracks), int(delta.Sum(metricReconnecting, nil)), metricReconnecting)
 	assert.Zero(t, int(delta.Sum(metricReconnected, nil)), metricReconnected)
 
