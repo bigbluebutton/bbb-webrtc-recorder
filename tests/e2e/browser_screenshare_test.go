@@ -102,12 +102,9 @@ func checkBrowserScreenShare(t *testing.T, codec corpus.Codec, scalabilityMode s
 	require.Contains(t, listed, screen.SID)
 	assert.Equal(t, livekit.TrackSource_SCREEN_SHARE, listed[screen.SID].Source, "the source LiveKit lists")
 	require.Equal(t, []string{mime, "video/vp8"}, publicationCodecs(listed[screen.SID]), "the codecs LiveKit lists")
-	// Without scalabilityMode, LiveKit takes VP9 and AV1 for one SVC stream.
-	mode := livekit.VideoLayer_ONE_SPATIAL_LAYER_PER_STREAM
-	if (codec == corpus.CodecVP9 || codec == corpus.CodecAV1) && scalabilityMode == "" {
-		mode = livekit.VideoLayer_MULTIPLE_SPATIAL_LAYERS_PER_STREAM
-	}
-	assert.Equal(t, mode, listed[screen.SID].Codecs[0].VideoLayerMode, "the layer mode LiveKit lists")
+	// livekit-client publishes a VP9 or AV1 screen share as L1T3, one stream per
+	// layer, with or without scalabilityMode.
+	assert.Equal(t, livekit.VideoLayer_ONE_SPATIAL_LAYER_PER_STREAM, listed[screen.SID].Codecs[0].VideoLayerMode, "the layer mode LiveKit lists")
 
 	// livekit-client signals bbbScreenPresets as q and h, at the capture's
 	// size: both presets are larger.

@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -15,10 +16,10 @@ import (
 
 // TestH264UnpublishWritesNoBlankFrames records the H.264 clip, then the
 // publisher unpublishes the camera, as a browser does when its user stops
-// sharing. LiveKit closes the recorder's downtrack, and sends it a few blank
-// 2x2 key frames first. The driver then stops the session, as the SFU does
-// on track_unpublished. The blank frames must stay out of the file, which
-// must hold only the clip's pictures.
+// sharing. LiveKit closes the recorder's downtrack, and before 1.14 sends it a
+// few blank 2x2 key frames first. The driver then stops the session, as the
+// SFU does on track_unpublished. The blank frames must stay out of the file,
+// which must hold only the clip's pictures.
 func TestH264UnpublishWritesNoBlankFrames(t *testing.T) {
 	const frameInterval = time.Second / clipFPS
 
@@ -37,7 +38,17 @@ func TestH264UnpublishWritesNoBlankFrames(t *testing.T) {
 	}
 
 	t.Logf("blank frames read: %d", blank)
-	assert.Positive(t, blank, "LiveKit's blank frames read")
+
+	// From 1.14 on, LiveKit sends none to a Go SDK subscriber of kind egress,
+	// which the recorder is.
+	var major, minor int
+	_, err := fmt.Sscanf(r.LiveKitVersion, "%d.%d", &major, &minor)
+	require.NoError(t, err, "livekit-server's version")
+	if major == 1 && minor < 14 {
+		assert.Positive(t, blank, "LiveKit's blank frames read")
+	} else {
+		assert.Zero(t, blank, "LiveKit's blank frames read")
+	}
 
 	span := time.Duration(mkv.LastPTS-mkv.FirstPTS)*time.Millisecond + frameInterval
 	t.Run("ffmpeg", func(t *testing.T) { checkDecodes(t, r.Rec.Path, mkv.Blocks, span, frameInterval) })
@@ -45,8 +56,9 @@ func TestH264UnpublishWritesNoBlankFrames(t *testing.T) {
 }
 
 type unpublishRun struct {
-	Rec *Recording
-	Out *Output
+	Rec            *Recording
+	Out            *Output
+	LiveKitVersion string
 }
 
 // runUnpublish records the camera that publish returns, 640x360 at 15 fps,
@@ -74,6 +86,7 @@ func runUnpublish(t *testing.T, publish func(*Publisher) *PubTrack) *unpublishRu
 	rec := record(ctx, t, s, room, cam.SID)
 	time.Sleep(recordFor)
 
+	version := pub.Room.ServerInfo().GetVersion()
 	require.NoError(t, pub.Room.LocalParticipant.UnpublishTrack(cam.SID))
 	require.NoError(t, waitTracksUnlisted(ctx, s.LiveKit, room, pub.Identity, cam.SID))
 	time.Sleep(stopAfterUnpublish)
@@ -91,5 +104,5 @@ func runUnpublish(t *testing.T, publish func(*Publisher) *PubTrack) *unpublishRu
 	assert.NoError(t, webm.CheckNoDuplicatePTS())
 	assert.LessOrEqual(t, webm.MaxGapMs, int64(2*1000/cameraFPS), "PTS gap")
 
-	return &unpublishRun{Rec: rec, Out: out}
+	return &unpublishRun{Rec: rec, Out: out, LiveKitVersion: version}
 }

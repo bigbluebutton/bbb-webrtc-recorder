@@ -174,8 +174,8 @@ Before you enable a codec, check that the viewers' browsers can get it:
 
 - AV1: do not enable it if some viewers use Safari. LiveKit never sends AV1 to Safari on a Mac, and iPhones were not
   tested. For Firefox, it depends on the LiveKit version (`livekit-server --version`) and the Firefox version. For
-  example, LiveKit 1.13.11 never sends Firefox AV1, 1.13.10 sends it only from Firefox 157, and older versions, such
-  as 1.13.7, send it whenever the browser supports it.
+  example, LiveKit 1.13.11 and 1.14.1 never send Firefox AV1, 1.13.10 sends it only from Firefox 157, and older
+  versions, such as 1.13.7, send it whenever the browser supports it.
 - VP9 and H.264: some browsers cannot play them. Old Safari versions cannot play VP9, for example.
 
 With the settings below, a viewer whose browser cannot get the codec sees:
@@ -229,12 +229,14 @@ To record H.264, VP9 or AV1 cameras and screen shares on a BBB server that uses 
 Some clients publish VP8 anyway, with no error, because LiveKit or its client library keeps them from using the
 codec:
 
-- Chromium-based browsers publish VP9 and AV1. Firefox and recent Safari versions do not publish VP9. No Firefox or
-  Safari version publishes AV1. Mobile browsers were not tested with AV1.
+- Chromium-based browsers publish VP9 and AV1. Firefox on a computer or Android does not publish VP9. No Firefox or
+  Safari version, and no browser on an iPhone or iPad, publishes AV1. Android browsers were not tested with AV1.
+- Safari 16 and later, and every browser on an iPhone or iPad with iOS 16 or later, can publish VP9. This was not
+  tested. With `L1T3`, they send one stream, so their cameras have one size.
 - LiveKit 1.13.7 and earlier do not let Firefox on Linux publish H.264.
 
-With `L1T3`, the browser sends each camera size as a separate stream (simulcast), as it does for VP8. Without it, all
-camera sizes are layers of one stream (SVC). `L1T3` has three costs:
+With `L1T3`, Chromium-based browsers send each camera size as a separate stream (simulcast), as they do for VP8.
+Without it, all camera sizes are layers of one stream (SVC). `L1T3` has three costs:
 
 - An `hd` camera takes more upload. The table gives each BBB profile's upload in kbps. The limit rows come from BBB's
   profile bitrates: with SVC, the profile's own; with `L1T3`, the sum of its bitrate and those of up to two lower
@@ -254,15 +256,11 @@ camera sizes are layers of one stream (SVC). `L1T3` has three costs:
 - BBB's default settings do not list `scalabilityMode`. BBB logs it as unknown and applies it, but
   `bbb-apps-akka` does not start if `clientSettingsOverrideStrictValidation=true` is set.
 
-Without `scalabilityMode`, VP9 is recorded too, with these limits:
+Without `scalabilityMode`, VP9 is recorded too, but a camera is then published with SVC, and its profile's bitrate
+covers every layer. Chrome then leaves out the largest ones: `medium` is recorded at 320x240 instead of 640x480, and
+`high` and `hd` at 640x360 instead of 1280x720.
 
-- A camera is published with SVC, and its profile's bitrate covers every layer. Chrome then leaves out the largest
-  ones: `medium` is recorded at 320x240 instead of 640x480, and `high` and `hd` at 640x360 instead of 1280x720.
-- LiveKit drops the better of a screen share's two streams. Its viewers and the recorder get at most 5 frames a
-  second, and 1 to 3 when a detailed screen keeps changing.
-
-Without `scalabilityMode`, AV1 screen shares have the same low frame rate as with VP9. Even at 1280x720, a key frame
-can take more than 2 s to arrive, and is then dropped, as described below. With `L1T3` and a fast upload, key frames
+VP9 and AV1 screen shares are published with `L1T3`, with or without the setting. With a fast upload, their key frames
 up to 1920x1080 took less than 1 s in tests.
 
 Screen shares have two limits:

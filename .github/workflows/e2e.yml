@@ -11,9 +11,9 @@ permissions:
   contents: read
 
 env:
-  LIVEKIT_VERSION: '1.13.7'
-  # livekit_1.13.7_linux_amd64.tar.gz, as listed in the release's checksums.txt
-  LIVEKIT_SHA256: 6634aeeb2fb1366b6723708ae4320b9d5408106a4c63457c5e845ae3979c90e2
+  LIVEKIT_VERSION: '1.14.1'
+  # livekit_1.14.1_linux_amd64.tar.gz, as listed in the release's checksums.txt
+  LIVEKIT_SHA256: 29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54
   GOFLAGS: -mod=readonly
 
 jobs:

@@ -10,8 +10,8 @@ import (
 
 // TestBrowserAV1ScreenShare is TestBrowserVP9ScreenShare in AV1.
 //
-// Without scalabilityMode, a large key unit can arrive too slowly for the
-// jitter buffer, which then drops it. assertScreenFramesWritten allows that.
+// A large key unit can arrive too slowly for the jitter buffer, which then
+// drops it. assertScreenFramesWritten allows that.
 func TestBrowserAV1ScreenShare(t *testing.T) {
 	RequireBrowser(t)
 

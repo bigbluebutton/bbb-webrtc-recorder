@@ -171,6 +171,9 @@ type LiveKitWebRTC struct {
 	// Set once the media start is queued, under m. Read without it on every
 	// write, to skip asking the recorder.
 	mediaStartQueued atomic.Bool
+	// Set from the first reconnect callback of an outage to its end: one
+	// outage can report a signal resume and then a full reconnect.
+	reconnecting atomic.Bool
 
 	keyframeRequestChan   chan uint32
 	requestKeyframeCtx    context.Context
@@ -1549,8 +1552,8 @@ func (w *LiveKitWebRTC) readTrack(src trackSource, info trackInfo, buffer *track
 
 	for {
 		readDeadline := time.Now().Add(w.cfg.PacketReadTimeout)
-		// Ignore error from SetReadDeadline - it comes from pion/packetio
-		// but it'll never throw - probably conforming to some interface
+		// The error is ignored: without the track's stream, ReadRTP fails
+		// too, and handleReadRTPError handles that.
 		_ = src.SetReadDeadline(readDeadline)
 		packet, attrs, err := src.ReadRTP()
 
@@ -1882,6 +1885,10 @@ func (w *LiveKitWebRTC) onDisconnected(reason lksdk.DisconnectionReason) {
 }
 
 func (w *LiveKitWebRTC) onReconnecting() {
+	if !w.reconnecting.CompareAndSwap(false, true) {
+		return
+	}
+
 	log.WithField("session", w.ctx.Value("session")).
 		WithField("room", w.roomId).
 		WithField("identity", w.identity).
@@ -1890,6 +1897,7 @@ func (w *LiveKitWebRTC) onReconnecting() {
 }
 
 func (w *LiveKitWebRTC) onReconnected() {
+	w.reconnecting.Store(false)
 	log.WithField("session", w.ctx.Value("session")).
 		WithField("room", w.roomId).
 		WithField("identity", w.identity).
@@ -1960,6 +1968,7 @@ func (w *LiveKitWebRTC) connectToRoom() error {
 			},
 			OnDisconnectedWithReason: w.onDisconnected,
 			OnReconnecting:           w.onReconnecting,
+			OnSignalReconnecting:     w.onReconnecting,
 			OnReconnected:            w.onReconnected,
 		},
 		lksdk.WithAutoSubscribe(false),

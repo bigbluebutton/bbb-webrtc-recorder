@@ -426,7 +426,8 @@ const methods = {
 
       const [track] = canvas.captureStream(fps).getVideoTracks();
       // Chromium encodes a screen capture as screen content, and a canvas
-      // capture only with this hint.
+      // capture only with this hint. For VP9 and AV1, livekit-client replaces
+      // it with 'motion', as it does for BBB's screen shares.
       track.contentHint = 'detail';
       const preset = (p) => new VideoPreset(p.width, p.height, p.maxBitrate, p.maxFramerate, 'medium');
       const pub = await window.e2eRoom.localParticipant.publishTrack(track, {

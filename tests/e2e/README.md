@@ -52,7 +52,7 @@ those frames had one.
 | `TestH264ClipDecodes` | **H.264 decode.** A real x264 clip (see [The H.264 clip](#the-h264-clip)), packetized with pion's `H264Payloader` at a 300-byte MTU so that every slice goes as FU-A fragments, records for 6 s. The publisher answers a PLI with the clip's next key frame. The file must pass the oracle's checks and hold every frame sent from its first block to its last. Each block must play when its frame was sent. `ffmpeg -v error -xerror -err_detect explode -i <file> -fps_mode vfr -f null -`, with `-vsync vfr` for ffmpeg before 5.1, must exit 0 and print nothing, so ffmpeg may not conceal a frame. ffprobe must decode one frame per block. Each picture ffmpeg decodes from the file must be the clip's next one, compared through `-f framemd5`, and the clip must decode to one picture per frame. `ffmpeg -i <file> -c copy`, as BBB's archive step runs it, must give a Matroska file with the recording's duration. |
 | `TestVP9ClipDecodes` | **VP9 decode.** `TestH264ClipDecodes`'s scenario on a real libvpx clip (see [The VP9 clip](#the-vp9-clip)), packetized with pion's `VP9Payloader`, with its checks. The picture comparison finds a damaged frame, for which ffmpeg may report no error. The file is remuxed to WebM. |
 | `TestAV1ClipDecodes` | **AV1 decode.** `TestH264ClipDecodes`'s scenario on a real libaom clip (see [The AV1 clip](#the-av1-clip)), packetized with pion's `AV1Payloader`, with its checks. A temporal unit is one block, and must decode to one picture, also when it holds hidden frames or only a `show_existing_frame` header. ffmpeg decodes and counts the pictures with libdav1d and `-flags low_delay`. ffprobe only names the codec. The file is remuxed to WebM. |
-| `TestH264UnpublishWritesNoBlankFrames` | **H.264 unpublish.** The H.264 clip records for 3 s, until its publisher stops sharing the camera. LiveKit sends the recorder's downtrack blank 2x2 key frames as it closes it, and the driver stops the session 500 ms later, as the SFU does on `track_unpublished`. The trace must hold blank frames. The file must pass the oracle's H.264 checks and the ffmpeg checks of `TestH264ClipDecodes`, the picture comparison included, so it holds none of them. |
+| `TestH264UnpublishWritesNoBlankFrames` | **H.264 unpublish.** The H.264 clip records for 3 s, until its publisher stops sharing the camera. LiveKit before 1.14 sends the recorder's downtrack blank 2x2 key frames as it closes it, and the driver stops the session 500 ms later, as the SFU does on `track_unpublished`. With such a LiveKit the trace must hold blank frames. The file must pass the oracle's H.264 checks and the ffmpeg checks of `TestH264ClipDecodes`, the picture comparison included, so it holds none of them. |
 | `TestVP9UnpublishWritesEveryFrame` | **VP9 unpublish.** A tagged VP9 camera records for 3 s, until its publisher stops sharing it, as in `TestH264UnpublishWritesNoBlankFrames`. The file must pass the oracle's VP9 checks, and each block must hold the frame after the previous block's. At most one frame read, which the unpublish cut short, may be missing. |
 | `TestAV1UnpublishWritesEveryFrame` | **AV1 unpublish.** `TestVP9UnpublishWritesEveryFrame`'s scenario on a tagged AV1 camera, with its frame checks. The file must pass the oracle's AV1 checks. |
 | `TestPacedKeyframesNoLoop` | **Paced key frames.** A 3.4 fps camera whose key frames are paced over 664 ms, plus one lost packet. Key-frame requests must stay bounded (no keyframe loop) and frames must keep being written. |
@@ -90,8 +90,8 @@ those frames had one.
 | `TestBrowserVP9CameraDecodesAcrossALayerSwitch` | **Browser VP9 layer switch** (browser mode). `TestBrowserH264CameraDecodesAcrossALayerSwitch`'s scenario in VP9, with its checks, once with livekit-client's default VP8 backup and once with it off. The camera is simulcast with `scalabilityMode` `L1T3`, so each layer is a stream of its own. The file must pass the oracle's VP9 checks. |
 | `TestBrowserAV1CameraDecodesAcrossALayerSwitch` | **Browser AV1 layer switch** (browser mode). `TestBrowserVP9CameraDecodesAcrossALayerSwitch`'s scenario in AV1, with its checks and its two cases. Each layer has its own sequence header. The file must pass the oracle's AV1 checks, with each new sequence header in its blocks and the first one in the CodecPrivate. The test does not show that the recorder checks frames against the newest sequence header, as Chromium's frames state no size of their own. `TestAV1FramesKeepsTheSequenceHeaderPerTrack` and the `av1-new-sequence-header` replay seed do. |
 | `TestBrowserH264ScreenShare` | **Browser H.264 screen share** (browser mode). Chromium publishes a 1920x1080 canvas as a BBB screen share in H.264. It has BBB's two full-size layers, 500 kbps at 5 fps and 1.5 Mbps at 15 fps, livekit-client's default VP8 backup and contentHint `detail`. The page shows a new screen every 1.5 s for 21 s: a slide, a code editor or a web page. In between, it paints the same screen 5 times a second. The canvas sends a frame only when the page paints, so the 15 fps layer encodes about 5 fps too. Midway a viewer joins, so LiveKit asks Chromium for a key frame. Chromium must count a request on either layer, from any subscriber, between the viewer's join and 1 s after its subscription. The recording stops 2 s after the last screen. LiveKit must list H.264 and VP8, and both layers, and Chromium must send H.264. Its key frames take up to about 140 FU-A packets. How long they take to arrive depends on Chromium's bandwidth estimate. The slowest takes about 0.6 to 0.95 s in a typical run. On a cold host's first run, where the estimate rises slowly, they have taken up to about 1.9 s, 0.1 s short of the jitter buffer's 2 s. The test checks the file by the jitter buffer's rules. The buffer drops a frame still incomplete 2 s after its first packet, and the recorder asks for another key frame (`packet_drop`), a known limit. A frame cut at a layer switch and the key frame after it make one sample, which waits from the cut frame's first packet. Past 2 s, the buffer drops the cut frame but keeps the key frame. A frame whose sample took 1.8 s or more is slow. LiveKit can also send padding inside the first frame. The buffer drops padding until its first sample, so that frame stays incomplete, also a known limit. With no slow frame and no such padding, the recorder must send no `packet_drop` request. With a slow frame or such padding, the test does not count those requests. Every complete key frame whose own packets arrived within 1.8 s must be in the file, from the first one read. At most one frame read may be missing from the file, apart from those the recorder cannot write. Those are frames before the first complete key frame, incomplete frames, and a missing slow frame with the frames after it until the next key frame. So the test fails if the recorder's video jitter latency drops below the run's slowest key frame. A latency between that and 1.8 s passes a typical run. The `.mkv` file must be 1920x1080 and pass the oracle's H.264 checks and the ffmpeg checks of `TestH264ClipDecodes`. |
-| `TestBrowserVP9ScreenShare` | **Browser VP9 screen share** (browser mode). `TestBrowserH264ScreenShare`'s scenario in VP9, with its checks, in two cases. The first sets `scalabilityMode` `L1T3`, and its frames arrive within about 0.3 s. The second sets none, as BBB's client does. livekit-client then sets contentHint to `motion`, and LiveKit does not forward the 1.5 Mbps layer. The recorder gets 1 to 3 fps, and key pictures that take almost the jitter buffer's 2 s to arrive. The file must be `.webm` and pass the oracle's VP9 checks. |
-| `TestBrowserAV1ScreenShare` | **Browser AV1 screen share** (browser mode). `TestBrowserVP9ScreenShare`'s scenario in AV1, with its checks and its two cases. A key unit of a full screen can span more than 100 packets. With `L1T3`, the samples arrive within about 0.75 s. Without it, LiveKit forwards only the 500 kbps layer, as in VP9, and a key unit can take more than the jitter buffer's 2 s to arrive. The recorder then drops it and asks for another (`packet_drop`). For a unit whose sample took 1.8 s or more, the test allows the drop and the request, by the rules of `TestBrowserH264ScreenShare`, and logs the unit as slow. The file must be `.webm` and pass the oracle's AV1 checks. |
+| `TestBrowserVP9ScreenShare` | **Browser VP9 screen share** (browser mode). `TestBrowserH264ScreenShare`'s scenario in VP9, with its checks, in two cases. The first sets `scalabilityMode` `L1T3`, and its frames arrive within about 0.3 s. The second sets none, as BBB's client does. livekit-client then picks `L1T3` itself, so LiveKit must list one stream per layer in both cases. For VP9 and AV1, livekit-client replaces the contentHint with `motion`. The file must be `.webm` and pass the oracle's VP9 checks. |
+| `TestBrowserAV1ScreenShare` | **Browser AV1 screen share** (browser mode). `TestBrowserVP9ScreenShare`'s scenario in AV1, with its checks and its two cases. A key unit of a full screen can span more than 100 packets. The samples arrive within about 0.75 s. The recorder drops a unit that takes more than the jitter buffer's 2 s to arrive, and asks for another (`packet_drop`). For a unit whose sample took 1.8 s or more, the test allows both, by the rules of `TestBrowserH264ScreenShare`, and logs the unit as slow. The file must be `.webm` and pass the oracle's AV1 checks. |
 | `TestScreenFrameSamples` | How the browser scenarios find jitter buffer samples and key frames, on synthetic H.264, VP9 and AV1 traces. A cut frame, or padding with a payload, joins the next frame's sample, so that sample's wait starts there. In VP9, the jitter buffer also holds the frame after such padding for 2 s. A sequence gap, padding with no payload and padding before any media have no such effect. Padding inside the first frame leaves that frame incomplete. It runs without a browser. |
 | `TestBrowserVP8CameraWithH264Backup` | **Browser VP8 camera with an H.264 backup** (browser mode). Chromium publishes a VP8 camera, BBB's low profile, whose livekit-client backup codec is H.264. BBB's client sets no such backup. LiveKit must list both codecs, and Chromium must send VP8. The recorder must write a VP8 track to a `.mkv` file, and its start response must name VP8 alone. The driver checks the file's extension against the codecs LiveKit lists. |
 | `TestBrowserNetemControl` | The browser netem scenario's 3 s blackout case on loopback (browser mode), where the blackout changes nothing. The checks that detect the fault must find none. The placement checks must pass, the split at the blackout included. Two checks must find the opposite of a blackout, to show they can tell one. Media captured during the blackout is read during it. The microphone's capture step across the blackout stays well under its length, and its PTS step is at most one 20 ms frame plus the 30 ms drift bound. |
@@ -159,7 +159,7 @@ sender reports. Use it for what the Go publisher cannot model.
 
 Playwright drives Chromium from a Node runner, `browser/runner.mjs`. Its
 `package.json` pins `playwright`, which fixes the Chromium build, and
-`livekit-client`, at the version bigbluebutton-html5's develop branches use.
+`livekit-client`, at the version BBB ships with this recorder.
 `browser_test.go` starts the runner and calls its methods, one JSON line per
 request and per reply over stdin and stdout.
 
@@ -203,7 +203,7 @@ build and `window.e2eRoom` the peer's connected `Room`.
 
 ## Running locally
 
-You need Go (the version in `go.mod`), `livekit-server` 1.13.7 and
+You need Go (the version in `go.mod`), `livekit-server` 1.14.1 and
 `redis-server`.
 
 ```sh
@@ -250,13 +250,16 @@ ffmpeg 6.1.
 An H.264 recording is Matroska, `.mkv`, and the oracle reads it as it reads
 a WebM.
 
-Run them on LiveKit 1.13.7 as well as on a newer one. Only 1.13.5 to 1.13.9
-give the padding a payload, so only there can the flowing scenarios catch
-padding that starts the flowing state.
+CI runs them on LiveKit 1.14.1. After a change to how the recorder handles
+padding or blank frames, run them and the VP8 flowing scenario on 1.13.7 too:
+
+- Only LiveKit 1.13.5 to 1.13.9 give padding a payload. Only there can the
+  flowing scenarios catch padding that starts the flowing state.
+- Only LiveKit before 1.14 sends the recorder blank video frames.
 
 ```sh
 LIVEKIT_SERVER_BIN=/path/to/livekit-server-1.13.7 E2E_FFMPEG_REQUIRED=1 \
-  go test -tags e2e -timeout 25m -run 'H264|VP9|AV1|TestStartResponseNamesTheCodec' -count=3 -v ./tests/e2e/...
+  go test -tags e2e -timeout 25m -run 'H264|VP9|AV1|Flowing|TestStartResponseNamesTheCodec' -count=3 -v ./tests/e2e/...
 
 # Chromium's OpenH264, libvpx and libaom, in browser mode
 E2E_BROWSER=1 E2E_FFMPEG_REQUIRED=1 \
@@ -435,7 +438,7 @@ The NACK scenario's warning holds: do this only on a disposable machine.
 Chromium also runs as root here, without its sandbox.
 
 The blackouts' lengths, in `browserNetemCases`, come from livekit-server
-1.13.7's ICE and participant timers. A LiveKit bump must check them again.
+1.14.1's ICE and participant timers. A LiveKit bump must check them again.
 The test logs livekit-server's ICE states and participant closes, and
 livekit-client's reconnect events, to show which timer fired.
 
@@ -461,7 +464,7 @@ suite with it.
 
 The e2e job runs on `ubuntu-24.04`, and fails unless its ffmpeg is 6.1, the one
 BBB 4.0 and 4.1 run. It sets up Go from `go.mod` and downloads `livekit-server`
-1.13.7 from
+1.14.1 from
 the official GitHub release, checking it against a pinned sha256. The tarball
 is cached under that version and checksum, and checked again on a cache hit.
 It installs `redis-server` and `ffmpeg` from apt, stops Redis's system

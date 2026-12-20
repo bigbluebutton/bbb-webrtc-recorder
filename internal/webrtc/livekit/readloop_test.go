@@ -51,7 +51,7 @@ func readsAt(at time.Duration, pkts ...*rtp.Packet) []trackRead {
 	return reads
 }
 
-// readTimeout is what pion's packetio returns once a read deadline passes.
+// readTimeout is what a pion track's read returns once its deadline passes.
 type readTimeout struct{}
 
 func (readTimeout) Error() string   { return "i/o timeout" }

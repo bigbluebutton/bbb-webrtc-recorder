@@ -25,7 +25,9 @@ go build -o bbb-webrtc-recorder -gcflags=all="-N -l" ./cmd/bbb-webrtc-recorder
 
 ```bash
 # Unit tests with -race, plus the vendored copies in third_party/, each its own
-# module (go.mod `replace`) that ./... skips. CI runs the same, so a race fails the job.
+# module (go.mod `replace`) that ./... skips. The copies run twice: with the versions
+# in their own go.mod, and with those the recorder builds them with. CI runs the same,
+# so a race fails the job.
 # Recorder tests that call requireFFmpeg need ffmpeg and ffprobe on PATH.
 # The AV1 decode test also needs ffmpeg's libdav1d decoder (oracle.AV1Decoder).
 # They skip without them unless FFMPEG_REQUIRED=1, which CI sets. CI runs these
@@ -129,7 +131,7 @@ To add a LiveKit video codec: a registry entry in `codec.go` with its depacketiz
 - **Empty `main.go`**: The app bootstraps entirely via `init()` in `internal/app/app.go`, triggered by a side-effect import (`import _ "...internal/app"`). All startup, config loading, and the main loop happen in `init()`. Do not add logic to `main()`.
 - **Docker build**: multi-stage `Dockerfile`, a `golang` builder (version in its `FROM`) and a `debian:bookworm-slim` runtime. Build with `docker build -t bbb-webrtc-recorder .`
 - **LiveKit adapter lock order**: `Server.constraintsMu` → `LiveKitWebRTC.constraintMu` → `m`, and `WebmRecorder.m` → `m`. The recorder requests key frames from the adapter with its lock held, so the adapter calls the recorder with `m` released. Never hold `m` together with a jitter buffer's lock: buffers call their drop or loss handler under their own lock (with the media-sdk jitter buffer, also from its timer goroutine), so the handler only queues keyframe requests, and `GetStats` reads buffer stats after releasing `m` (guarded by `jitter_lock_test.go`). Where trace capture exists (`livekit.traceCapture`), the handler also records each request under `capturesMu`, which is kept apart from `m` for the same reason (`TestJitterLossHandlerWithCaptureDoesNotTakeAdapterLock`). No lksdk call that writes to the signal connection (e.g. `SetVideoQuality`, sent under `constraintMu` only) under `m`.
-- **LiveKit 1.13.5-1.13.9 padding** reaches the recorder with `Padding` set and a 255-byte payload (`PaddingSize` 255 on top of it); 1.13.10 (#4993) sends it with none again. Identify it by `packet.Padding`, not `len(Payload) == 0`, in code and in test models, and reproduce padding bugs on the e2e job's pinned 1.13.7, not the host's `livekit-server`.
+- **LiveKit 1.13.5-1.13.9 padding** reaches the recorder with `Padding` set and a 255-byte payload (`PaddingSize` 255 on top of it); 1.13.10 (#4993) sends it with none again. Identify it by `packet.Padding`, not `len(Payload) == 0`, in code and in test models, and reproduce padding bugs on 1.13.7, not on the e2e job's 1.14.1 or the host's `livekit-server`.
 - **CI lint `typecheck` errors** such as "export data version 5 is greater than maximum supported version 2" mean the Go from go.mod (`setup-go` uses `go-version-file: go.mod`) writes export data newer than the pinned golangci-lint can read. Bump golangci-lint (`tools/go.mod` and the workflow's `version:`) together with Go; it is not a code error.
 
 ## Commit conventions

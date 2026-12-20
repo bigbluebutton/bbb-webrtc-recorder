@@ -243,7 +243,8 @@ side. A screen 8193 to 8688 pixels wide or high within Level 5.2, such as
   `tests/e2e`.
 - **E2E by case:** `TestH264SimulcastMediaTimestampsPlaceEachFrame` covers
   layer switches between frames, `TestH264UnpublishWritesNoBlankFrames`
-  blank frames and `TestH264CodecRegressionStopsAsClosed` a codec regression.
+  blank frames (on LiveKit before 1.14) and
+  `TestH264CodecRegressionStopsAsClosed` a codec regression.
   `TestBrowserH264CameraDecodesAcrossALayerSwitch` decodes a browser's camera
   across layer switches.
   `TestBrowserVP8CameraWithH264Backup` records a VP8 camera with an H.264
@@ -366,8 +367,7 @@ Sample loss, key-frame requests, codec changes and timestamps work as for
 ### Known limits
 
 - **Publish options.** Without `scalabilityMode: 'L1T3'`, cameras are recorded
-  small, and screen shares at a low frame rate. See "Codecs and file formats"
-  in the README.
+  small. See "Codecs and file formats" in the README.
 - **SVC and packet loss.** When an SVC publisher loses packets, LiveKit 1.13.7
   leaves holes in the sequence numbers that nothing fills. At each one, the
   recorder skips pictures until the next key picture: with 3 % loss, a test

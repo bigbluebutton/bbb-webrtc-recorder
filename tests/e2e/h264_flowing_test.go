@@ -13,10 +13,9 @@ import (
 )
 
 // TestH264FlowingFollowsFirstMedia is TestFlowingFollowsFirstMedia on an
-// H.264 camera whose frames are tagged. LiveKit 1.13.7, which CI pins, gives
-// the padding a 255-byte payload. It comes only before the first key frame,
-// where the jitter buffer drops it, so the H.264 code that skips padding is
-// not reached.
+// H.264 camera whose frames are tagged. The padding comes only before the
+// first key frame, where the jitter buffer drops it, so the H.264 code that
+// skips padding is not reached.
 //
 // Flowing must wait for the first media read. The file must begin with the
 // key frame sent for the PLI, and the recorder must ask for no other. Each
