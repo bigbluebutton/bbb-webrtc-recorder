@@ -2,6 +2,72 @@
 
 All notable changes to this project will be documented in this file.
 
+### v0.20.0
+
+* feat(livekit): mark the jitter samples that follow the last one
+* feat(recorder): write codecs with frames of their own
+* feat(server): pick the file extension from the published codecs
+* feat(livekit): pass whole samples to a codec that takes them
+* feat(recorder): parse H.264 SPS and build the avcC record
+* feat(recorder): depacketize H.264 access units from RTP
+* feat(recorder): write H.264 access units to Matroska
+* feat(livekit): name the codec written in the stats file
+* feat(livekit): record H.264 tracks
+* feat(livekit): capture H.264 track traces
+* feat(recorder): read VP9 frame headers
+* feat(recorder): join a VP9 picture's frames in a superframe
+* feat(recorder): read VP9 pictures from RTP
+* feat(livekit): record VP9 tracks
+* feat(livekit): capture VP9 track traces
+* feat(recorder): count a frame refused over the size limit as too large
+* feat(recorder): read AV1 temporal units from RTP
+* feat(recorder): check AV1 sequence headers
+* feat(recorder): read the frame size from AV1 frame headers
+* feat(recorder): write AV1 temporal units as blocks
+* feat(livekit): record AV1 tracks
+* feat(livekit): capture AV1 track traces
+* fix(appstats): name the stats file after any recording extension
+* fix(livekit): read the connection state callback under the lock
+* fix(livekit): end a track whose codec changes in place
+* fix(recorder): flag VP8 key frames that span packets
+* fix(recorder): write the Opus identification header
+* fix(appstats): add the VP8 picture ID series only for VP8 tracks
+* fix(appstats): write each capture metric once, for its track's kind
+* fix(recorder): log an H.264 sequence gap as routine
+* fix(recorder): log LiveKit's blank VP8 key frames at Debug
+* fix(recorder): return a copy of the stats from GetStats
+* fix(recorder): count discarded video frames by reason
+* fix(recorder): count a VP8 frame cut with no packet lost as routine
+* fix(livekit): fail a start in a codec the recorder cannot write
+* fix(recorder): stop a divide by zero in GetStats' gap averages
+* fix(server): recover from a panic while a session stops
+* fix(recorder): fail the recording, not the process, on a write error
+* fix(livekit): drop a duplicate of a packet the jitter buffer holds
+* fix(livekit): walk a jitter run once, not at every push
+* fix(livekit): size a jitter sample by its own packets
+* fix(recorder): refuse an H.264 unit with more parameter sets than avcC
+* fix(recorder): find each frame's arrival in one pass over a sample
+* build(deps): bump actions/setup-go from 7.0.0 to 7.1.0
+* build: bump server-sdk-go to 2.20.1 and pion/webrtc to 4.2.30
+* ci: install ffmpeg for the e2e job and require its checks
+* ci: install ffmpeg for the unit tests
+* ci: test with Ubuntu 24.04's ffmpeg, the one BBB runs
+* ci(e2e): give the browser scenarios more time
+* ci(e2e): run livekit-server 1.14.1
+* refactor(livekit): pick track codecs from a recorder registry
+* refactor(recorder): build the file header from track configs
+* refactor(recorder): move the VP8 paths into vp8.go
+* refactor(recorder): share the choice of the loss to report
+* refactor(corpus): share the code of seeds other codecs can have
+* refactor(recorder): give each recording its own frames function
+
+### v0.19.1
+
+* build(recorder): build jech/samplebuilder from a local copy
+* fix(recorder): keep the samplebuilder valid when making room empties it
+* fix(recorder): keep closing a recording whose audio flush panics
+* ci: stop publishing the single-arch 0 Docker tag
+
 ### v0.19.0
 
 * feat(e2e): publish from a live browser
