@@ -124,6 +124,7 @@ To add a LiveKit video codec: a registry entry in `codec.go` with its depacketiz
 - Logging: use `logrus` (`log` alias) with structured fields, especially `session` field for per-session context
 - Config env vars: `BBBRECORDER_` prefix, uppercase, underscore-separated (e.g., `BBBRECORDER_RECORDER_DIRECTORY`)
 - Version is in `./VERSION` file and injected via `-ldflags` at build time through `internal.AppVersion`
+- `CHANGELOG.md` lists a release's commit titles by type: `feat`, `fix`, `build`, `ci`, then `refactor`. Within a type, oldest first
 - Go version: the `go` directive in go.mod (1.26)
 
 ## Gotchas
