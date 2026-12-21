@@ -56,8 +56,9 @@ const (
 	// livekit-server closes a participant 20 s after the last packet of the
 	// PC that fails first: 15 s for ICE, then 5 s of
 	// disconnectCleanupDuration. The subscriber PC gets only an ICE check
-	// every 2 s, so its last packet can come 2 s before a blackout.
-	// brwNetemLastPacket leaves margin for a late check.
+	// every 2 s, so its last packet can come 2 s before a blackout. The
+	// participant then closes 18 s into it. brwNetemLastPacket leaves margin
+	// for a late check.
 	brwNetemParticipantTimeout = 18*time.Second - brwNetemLastPacket
 	// From the old tracks' unlisting to their recordingStopped: the
 	// follower's poll, Close's 2 s wait for the track readers, and margin.
